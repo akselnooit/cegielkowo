@@ -1,12 +1,13 @@
 import * as THREE from "three";
 import { flag, put, tree, type Builder, type Hue, type Triple } from "@/components/village/building-parts";
+import { themed } from "@/components/theme/theme";
 import type { BuildingId } from "@/lib/village";
 
 const FLOWERS: Hue[] = ["red", "gold", "pink", "white", "blue"];
 
 function flower(group: THREE.Object3D, x: number, z: number, hue: Hue): void {
   put(group, "cylinder", "green", [x, 0.2, z], [0.06, 0.4, 0.06]);
-  put(group, "ball", hue, [x, 0.45, z], [0.3, 0.26, 0.3]);
+  put(group, themed("ball", "heart", "crystal"), hue, [x, 0.45, z], [0.3, themed(0.26, 0.32, 0.44), 0.3]);
 }
 
 function pine(group: THREE.Object3D, x: number, z: number, size: number): void {

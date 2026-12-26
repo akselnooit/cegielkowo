@@ -2,14 +2,14 @@ import * as THREE from "three";
 import type { CreatureBatch } from "@/components/shared/creature-figure";
 import { CREATURE_COLORS } from "@/components/shared/creature-figure";
 import { FigureBatch } from "@/components/shared/part-batch";
+import { color, dyedColor } from "@/components/theme/theme";
 import { placeAlong, type Way } from "@/lib/world";
 
-const color = (hex: number) => new THREE.Color(hex);
 const WOOD = color(0xa9743f);
 const DARK_WOOD = color(0x6d4a2c);
 const BRICKS = [color(0xc8643c), color(0xb8553a), color(0xd27049), color(0xc05c3c)];
 /** What a village sends to another: apples, corn, flowers and cabbages. */
-const GOODS = [color(0xd9534a), color(0xf0b32e), color(0xe88aa5), color(0x7fb06a)];
+const GOODS = [0xd9534a, 0xf0b32e, 0xe88aa5, 0x7fb06a].map(dyedColor);
 
 export const MOST_WAGONS = 48;
 

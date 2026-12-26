@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import { PartBatch } from "@/components/shared/part-batch";
+import { fir } from "@/components/theme/shapes";
+import { color, themed } from "@/components/theme/theme";
 import { createRandom } from "@/lib/random";
 import { PLOT_GAP, SIDE } from "@/lib/village";
 import type { Obstacle } from "@/lib/walking";
 import { MAIN_PATH, VILLAGE_EDGE, WORLD_GAP, type Cell, type Road } from "@/lib/world";
 
-const color = (hex: number) => new THREE.Color(hex);
 export const MEADOW = color(0xa9c88b);
 const CLEARING = color(0xb9d398);
 const SAND = color(0xead9b4);
@@ -67,7 +68,12 @@ export class WorldGround {
     TREES_IN_CELL * 26
   );
   private readonly crowns = new PartBatch(
-    new THREE.ConeGeometry(1.15, 2.9, 7),
+    // There are thousands of them, so in every style a tree has only a handful of faces.
+    themed(
+      () => new THREE.ConeGeometry(1.15, 2.9, 7),
+      () => new THREE.SphereGeometry(1.3, 8, 5).scale(1, 0.92, 1).translate(0, -0.35, 0),
+      () => fir(1.1, 3.2, 5)
+    )(),
     new THREE.MeshLambertMaterial(),
     Math.max(TREES_IN_CELL * 26, FAR_TREES * MOST_CELLS)
   );

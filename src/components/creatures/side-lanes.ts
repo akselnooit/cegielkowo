@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { CreatureBatch } from "@/components/shared/creature-figure";
 import type { FigureBatch, PartBatch } from "@/components/shared/part-batch";
 import type { Fellow } from "@/components/shared/together-link";
+import { hue } from "@/components/theme/theme";
 import { LaneEcho } from "@/lib/lane-echo";
 import { LANES, SPAWN_Z, type CreatureSize, type GameState } from "@/lib/lane-game";
 import type { SquadSkin } from "@/lib/skins";
@@ -54,7 +55,7 @@ export class SideLanes {
   ) {
     const length = SPAWN_Z * SCALE + 3;
     const lane = new THREE.PlaneGeometry((tools.laneWidth - 0.35) * SCALE, length).rotateX(-Math.PI / 2);
-    const paint = new THREE.MeshLambertMaterial({ color: 0xead9b4 });
+    const paint = new THREE.MeshLambertMaterial({ color: hue(0xead9b4) });
     this.disposables.push(lane, paint);
     this.grounds = [-1, 1].map((side) => {
       const group = new THREE.Group();

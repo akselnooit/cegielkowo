@@ -3,6 +3,8 @@ import { LabelLayer, Sparks } from "@/components/shared/effects";
 import { PartBatch } from "@/components/shared/part-batch";
 import { Carers, type Carer, type CarerView } from "@/components/pets/carers";
 import { PetKit, PetModel } from "@/components/pets/pet-model";
+import { floss, fir, heart } from "@/components/theme/shapes";
+import { color, hue, themed } from "@/components/theme/theme";
 import {
   NEEDS,
   canHelp,
@@ -15,7 +17,6 @@ import {
 } from "@/lib/pet-care";
 import { createRandom } from "@/lib/random";
 
-const color = (hex: number) => new THREE.Color(hex);
 const SPARK_COLORS: Partial<Record<PetEvent["type"], THREE.Color[]>> = {
   munch: [color(0x9a6a3c), color(0xc98a4b)],
   scrub: [color(0xffffff), color(0xbfe4f2)],
@@ -60,9 +61,9 @@ export class PetScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene.background = color(0xd3e8ee);
-    this.scene.fog = new THREE.Fog(0xd3e8ee, 45, 95);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xc3d3a4, 2));
-    const sun = this.keep(new THREE.DirectionalLight(0xfff1d6, 2));
+    this.scene.fog = new THREE.Fog(hue(0xd3e8ee), 45, 95);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, hue(0xc3d3a4), 2));
+    const sun = this.keep(new THREE.DirectionalLight(hue(0xfff1d6), 2));
     sun.position.set(-8, 18, 12);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -93,7 +94,7 @@ export class PetScene {
   private plantMeadow(): void {
     const ground = new THREE.Mesh(
       this.keep(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2)),
-      this.keep(new THREE.MeshLambertMaterial({ color: 0xb2d08e }))
+      this.keep(new THREE.MeshLambertMaterial({ color: hue(0xb2d08e) }))
     );
     ground.receiveShadow = true;
     this.scene.add(ground);
@@ -103,9 +104,9 @@ export class PetScene {
       this.scene.add(item.mesh);
       return item;
     };
-    const flowers = batch(new THREE.SphereGeometry(0.11, 8, 6), 260, false);
+    const flowers = batch(themed(() => new THREE.SphereGeometry(0.11, 8, 6), () => heart(0.26, true), () => new THREE.OctahedronGeometry(0.12))(), 260, false);
     const trunks = batch(new THREE.CylinderGeometry(0.2, 0.28, 1.4, 7), 40, true);
-    const crowns = batch(new THREE.SphereGeometry(1.5, 12, 10), 40, true);
+    const crowns = batch(themed(() => new THREE.SphereGeometry(1.5, 12, 10), () => floss(1.5, 2.8), () => fir(1.4, 4.2).translate(0, 0.4, 0))(), 40, true);
     const petals = [0xffffff, 0xf6d565, 0xe9a3b8, 0xb79ddb].map(color);
     const greens = [0x6f9f62, 0x7fb06a, 0x5f8f5b].map(color);
     const wood = color(0x7a5a3c);

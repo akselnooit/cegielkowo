@@ -1,9 +1,30 @@
 import * as THREE from "three";
 import { PartBatch } from "@/components/shared/part-batch";
+import { crystal, heart } from "@/components/theme/shapes";
+import { themed } from "@/components/theme/theme";
 
 const MAX_SPARKS = 320;
 const FLOAT_SECONDS = 1.1;
 const FONT = "ui-rounded, 'SF Pro Rounded', Nunito, system-ui, sans-serif";
+
+/** Letters and the pills behind them in the other styles. What has a meaning, such as red and green, stays. */
+const LETTERS = themed<Record<string, string>>(
+  {},
+  { "#1c1b19": "#5b1a3f", "rgba(28, 27, 25": "rgba(122, 28, 84", "rgba(184, 100, 67": "rgba(214, 24, 127", "#e0a32a": "#e0218a" },
+  {
+    "#1c1b19": "#f0e6d2",
+    "rgba(255, 255, 255": "rgba(13, 30, 52",
+    "rgba(28, 27, 25": "rgba(6, 14, 28",
+    "rgba(184, 100, 67": "rgba(134, 98, 40",
+    "#e0a32a": "#e8c983",
+  }
+);
+
+function inked(css: string): string {
+  const key = css.startsWith("rgba") ? css.slice(0, css.lastIndexOf(",")) : css;
+  const other = LETTERS[key];
+  return other ? other + css.slice(key.length) : css;
+}
 
 interface Spark {
   x: number;
@@ -20,7 +41,7 @@ interface Spark {
 /** Bits that fly off when something is hit, eaten or opened. */
 export class Sparks {
   private readonly batch = new PartBatch(
-    new THREE.TetrahedronGeometry(0.13),
+    themed(() => new THREE.TetrahedronGeometry(0.13), () => heart(0.26, true), () => crystal(0.17, 0.34))(),
     new THREE.MeshBasicMaterial(),
     MAX_SPARKS,
     false
@@ -166,12 +187,12 @@ export class LabelLayer {
     ctx.font = `700 ${size}px ${FONT}`;
     const width = ctx.measureText(text).width + (pill ? size * 0.8 : 0);
     if (pill) {
-      ctx.fillStyle = pill;
+      ctx.fillStyle = inked(pill);
       ctx.beginPath();
       ctx.roundRect(at.x - width / 2, at.y - size * 0.68, width, size * 1.36, size * 0.68);
       ctx.fill();
     }
-    ctx.fillStyle = fill;
+    ctx.fillStyle = inked(fill);
     ctx.fillText(text, at.x, at.y + size * 0.04);
     return width;
   }
@@ -211,7 +232,7 @@ export class LabelLayer {
     ctx.clip();
     ctx.fillStyle = "rgba(70, 66, 60, 0.82)";
     ctx.fillRect(start, y - size, width, size * 2);
-    ctx.fillStyle = "#5f8f6b";
+    ctx.fillStyle = themed("#5f8f6b", "#e0218a", "#1f9d94");
     ctx.fillRect(start, y - size, width * share, size * 2);
     ctx.restore();
     const left = at.x - (brick + size * 0.2 + text) / 2;

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Part, put, type Hue } from "@/components/village/building-parts";
+import { THEME, themed } from "@/components/theme/theme";
 import { CAR_PAINTS, type CarExtra } from "@/components/skins/skin-paints";
 import { ROAD_HALF } from "@/lib/car-game";
 import type { CarSkin } from "@/lib/skins";
@@ -58,6 +59,27 @@ export class CarModel {
       }
     }
     if (paint.extra) this.decorate(paint.extra, paint.second);
+    this.dress();
+  }
+
+  /** A heart and a big bow, or blades and a crystal, whatever the car itself looks like. */
+  private dress(): void {
+    const { group } = this;
+    if (THEME === "doll") {
+      put(group, "heart", "pink", [0, 0.72, -2.02], [0.56, 0.56, 0.5]);
+      for (const side of [-1, 1]) {
+        put(group, "cone", "red", [side * 0.3, 1.1, 1.95], [0.5, 0.62, 0.24], [0, 0, side * QUARTER]);
+        put(group, "heart", "white", [side * 0.85, 0.7, 0], [0.5, 0.5, 0.3], [0, QUARTER, 0]);
+      }
+      put(group, "ball", "gold", [0, 1.1, 1.98], [0.24, 0.24, 0.24]);
+    } else if (THEME === "heroes") {
+      put(group, "crystal", "water", [0, 1.02, -1.25], [0.4, 0.8, 0.4], [-0.9, 0, 0]);
+      for (const side of [-1, 1]) {
+        put(group, "cone", "gold", [side * 0.72, 0.62, -2.15], [0.3, 0.9, 0.3], [-QUARTER, 0, 0]);
+        put(group, "cone", "gold", [side * 0.92, 1.05, 1.2], [0.26, 1, 0.5], [0.7, 0, -side * 0.35]);
+        put(group, "box", "gold", [side * 0.84, 0.5, 0], [0.05, 0.1, 2.7]);
+      }
+    }
   }
 
   /** What makes a bought car special. The driver sits in the middle, so there it stays free. */
@@ -146,7 +168,8 @@ export class SlingModel {
       const x = side * reach;
       put(this.group, "cylinder", hue, [x, tall / 2, SLING_Z], [thick, tall, thick]);
       put(this.group, "cylinder", hue, [x, 0.12, SLING_Z], [thick * 2.6, 0.24, thick * 2.6]);
-      put(this.group, "ball", "gold", [x, tall, SLING_Z], [thick * 1.5, thick * 1.5, thick * 1.5]);
+      const tip = thick * themed(1.5, 2, 1.8);
+      put(this.group, themed("ball", "heart", "crystal"), themed("gold", "red", "water"), [x, tall + themed(0, 0.1, 0.2), SLING_Z], [tip, tip, tip]);
     }
     this.group.add(...this.bands);
   }

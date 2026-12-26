@@ -88,7 +88,7 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
 export function GiftPanel({ gifts, onOpen }: { gifts: number; onOpen: () => void }) {
   const text = pl.friends;
   return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-ink/35">
+    <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-shade/35">
       <section
         role="dialog"
         aria-label={text.came}

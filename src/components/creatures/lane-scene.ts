@@ -1,10 +1,14 @@
 import * as THREE from "three";
-import { CREATURE_COLORS, CreatureBatch, DARK, WHITE } from "@/components/shared/creature-figure";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { CREATURE_COLORS, CREATURE_TOP, CreatureBatch, DARK, WHITE } from "@/components/shared/creature-figure";
 import { LabelLayer, Sparks } from "@/components/shared/effects";
 import { FigureBatch, PartBatch } from "@/components/shared/part-batch";
 import type { Fellow } from "@/components/shared/together-link";
 import { SIDE_CREATURES, SIDE_SOLDIERS, SideLanes, type SideSquad } from "@/components/creatures/side-lanes";
 import { SQUAD_PAINTS, type SquadPaint } from "@/components/skins/skin-paints";
+import { crystal, floss, fir, heart, turned } from "@/components/theme/shapes";
+import { BOARD } from "@/components/theme/signs";
+import { THEME, color, hue, themed } from "@/components/theme/theme";
 import {
   LANES,
   SPAWN_Z,
@@ -22,22 +26,20 @@ const MAX_SQUAD_DRAWN = 60;
 const MAX_STATUE_DRAWN = 9;
 const CARPET_SPEED = 34;
 
-const color = (hex: number) => new THREE.Color(hex);
 
-const SKY = 0xd8e6e4;
+const SKY = hue(0xd8e6e4);
 const GOLD = color(0xf0b32e);
-const SKIN = color(0xf1c9a5);
+const SKIN = new THREE.Color(0xf1c9a5);
 const WEAPON_COLORS: Record<WeaponId, THREE.Color> = { bow: color(0x7a4a24), blaster: color(0x3f7f8f) };
 /** Helmet, head, body, two boots, weapon, two eyes. */
 function uniformOf({ helmet, tunic, boots }: SquadPaint, weapon: WeaponId): THREE.Color[] {
-  return [color(helmet), SKIN, color(tunic), color(boots), color(boots), WEAPON_COLORS[weapon], DARK, DARK];
+  return [new THREE.Color(helmet), SKIN, new THREE.Color(tunic), new THREE.Color(boots), new THREE.Color(boots), WEAPON_COLORS[weapon], DARK, DARK];
 }
 
 const SPELL = color(0x8a83a3);
 const CREATURE_SCALE: Record<CreatureSize, number> = { small: 0.72, medium: 1.05, big: 1.5, boss: 2.7 };
 
 const STAR = color(0xffd766);
-const LEAF = color(0x6fae7b);
 
 /** Someone who no longer takes part in the rules: a happy creature or a soldier on the way out or in. */
 interface Walker {
@@ -137,19 +139,19 @@ export class LaneScene {
       rollEnd: this.keep(new THREE.CylinderGeometry(0.42, 0.42, 2.0, 24).rotateZ(Math.PI / 2)),
       carpet: this.keep(new THREE.PlaneGeometry(1.9, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5)),
       gold: this.keep(new THREE.MeshStandardMaterial({ color: GOLD, metalness: 0.35, roughness: 0.35 })),
-      cloth: this.keep(new THREE.MeshLambertMaterial({ color: 0xb8443f })),
-      trim: this.keep(new THREE.MeshLambertMaterial({ color: 0xf0c94b })),
+      cloth: this.keep(new THREE.MeshLambertMaterial({ color: hue(0xb8443f) })),
+      trim: this.keep(new THREE.MeshLambertMaterial({ color: hue(0xf0c94b) })),
     };
 
     this.trunks = this.batch(new THREE.CylinderGeometry(0.16, 0.22, 1, 7), 60);
-    this.crowns = this.batch(new THREE.ConeGeometry(1.15, 2.9, 8), 60);
+    this.crowns = this.batch(themed(() => new THREE.ConeGeometry(1.15, 2.9, 8), () => floss(1.2, 2.4), () => fir(1.15, 3.6))(), 60);
     this.addLight();
     this.addLandscape();
     this.plantTrees(0);
     this.soldiers = this.createSoldiers();
     this.creatures = this.keep(new CreatureBatch(this.scene, 110 + SIDE_CREATURES));
     this.sparks = this.keep(new Sparks(this.scene));
-    this.stars = this.batch(new THREE.OctahedronGeometry(0.15), 320, { glow: true });
+    this.stars = this.batch(themed(() => new THREE.OctahedronGeometry(0.15), () => heart(0.4, true), () => crystal(0.2, 0.7).rotateX(Math.PI / 2))(), 320, { glow: true });
     this.shafts = this.batch(new THREE.BoxGeometry(0.045, 0.045, 0.75), 200, { glow: true });
     this.tiles = this.batch(new THREE.BoxGeometry(1.7, 1.15, 0.18), 100);
 
@@ -179,7 +181,7 @@ export class LaneScene {
         hueOf: (id) => CREATURE_COLORS[id % CREATURE_COLORS.length],
         spell: SPELL,
         star: STAR,
-        tile: LEAF,
+        tile: BOARD,
       })
     );
   }
@@ -203,8 +205,8 @@ export class LaneScene {
   }
 
   private addLight(): void {
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c79a, 1.9));
-    const sun = this.keep(new THREE.DirectionalLight(0xfff1d6, 2.1));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, hue(0xb9c79a), 1.9));
+    const sun = this.keep(new THREE.DirectionalLight(hue(0xfff1d6), 2.1));
     sun.position.set(-9, 20, 9);
     sun.target.position.set(0, 0, -14);
     sun.castShadow = true;
@@ -224,7 +226,7 @@ export class LaneScene {
     const add = (geometry: THREE.BufferGeometry, hex: number, place: [number, number, number]) => {
       const mesh = new THREE.Mesh(
         this.keep(geometry),
-        this.keep(new THREE.MeshLambertMaterial({ color: hex }))
+        this.keep(new THREE.MeshLambertMaterial({ color: hue(hex) }))
       );
       mesh.position.set(...place);
       mesh.receiveShadow = true;
@@ -279,17 +281,53 @@ export class LaneScene {
     for (const batch of [this.trunks, this.crowns]) batch.end();
   }
 
+  /** A helmet and a tunic, long hair with a dress, or a helmet with a crest and heavy shoulders. */
+  private soldierClothes(): { helmet: THREE.BufferGeometry; tunic: THREE.BufferGeometry } {
+    const cap = (radius: number) => new THREE.SphereGeometry(radius, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
+    const joined = (...shapes: THREE.BufferGeometry[]) => {
+      const whole = mergeGeometries(shapes);
+      for (const shape of shapes) shape.dispose();
+      return whole;
+    };
+    const body = new THREE.CapsuleGeometry(0.2, 0.24, 4, 10);
+    if (THEME === "doll") {
+      const curls = [-1, 1].map((side) => new THREE.SphereGeometry(0.12, 8, 6).scale(0.8, 1.5, 0.8).translate(side * 0.23, -0.12, 0.02));
+      const dress = turned([[0.36, -0.36], [0.35, -0.3], [0.2, 0.02], [0.18, 0.2], [0.08, 0.32]], 14);
+      body.dispose();
+      return { helmet: joined(cap(0.225), ...curls), tunic: dress };
+    }
+    if (THEME === "heroes") {
+      const crest = new THREE.SphereGeometry(0.2, 8, 6).scale(0.22, 1, 1.25).translate(0, 0.17, 0.04);
+      const shoulders = [-1, 1].map((side) => new THREE.SphereGeometry(0.13, 8, 6).scale(1, 0.8, 1).translate(side * 0.23, 0.18, 0));
+      return { helmet: joined(cap(0.225), crest), tunic: joined(body, ...shoulders) };
+    }
+    return { helmet: cap(0.215), tunic: body };
+  }
+
+  /** A box, a wand with a heart, or a staff with a crystal. */
+  private blasterShape(): THREE.BufferGeometry {
+    if (THEME === "classic") return new THREE.BoxGeometry(0.12, 0.14, 0.52);
+    const stick = new THREE.CylinderGeometry(0.03, 0.03, 0.6, 8).rotateX(Math.PI / 2);
+    const tip = THEME === "doll" ? heart(0.3, true) : crystal(0.2, 0.36).rotateX(Math.PI / 2);
+    const tipped = [stick, tip].map((shape) => (shape.index ? shape.toNonIndexed() : shape));
+    tipped[1].translate(0, 0, -0.38);
+    const whole = mergeGeometries(tipped);
+    for (const shape of [stick, tip, ...tipped]) shape.dispose();
+    return whole;
+  }
+
   private createSoldiers(): FigureBatch {
     const batch = new FigureBatch(this.scene, MAX_SQUAD_DRAWN + 90 + SIDE_SOLDIERS);
-    batch.addPart(new THREE.SphereGeometry(0.215, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), [0, 1.0, 0]);
+    const { helmet, tunic } = this.soldierClothes();
+    batch.addPart(helmet, [0, 1.0, 0]);
     batch.addPart(new THREE.SphereGeometry(0.19, 12, 10), [0, 0.96, 0]);
-    batch.addPart(new THREE.CapsuleGeometry(0.2, 0.24, 4, 10), [0, 0.52, 0]);
+    batch.addPart(tunic, [0, 0.52, 0]);
     batch.addPart(new THREE.BoxGeometry(0.14, 0.24, 0.2), [-0.1, 0.12, 0], { swing: 1 });
     batch.addPart(new THREE.BoxGeometry(0.14, 0.24, 0.2), [0.1, 0.12, 0], { swing: -1 });
     batch.addPart(
       this.weapon === "bow"
         ? new THREE.TorusGeometry(0.4, 0.045, 6, 14, Math.PI).rotateZ(-Math.PI / 2).rotateY(Math.PI / 2 - 0.9)
-        : new THREE.BoxGeometry(0.12, 0.14, 0.52),
+        : this.blasterShape(),
       this.weapon === "bow" ? [0.2, 0.66, -0.1] : [0.22, 0.6, -0.26]
     );
     for (const side of [-0.075, 0.075]) {
@@ -383,7 +421,7 @@ export class LaneScene {
           });
         }
       } else if (event.type === "collected") {
-        this.sparks.burst(x, 1, -0.4, LEAF, 10, 3.4);
+        this.sparks.burst(x, 1, -0.4, BOARD, 10, 3.4);
         this.labels.float(`+${entity.value}`, x, 1.9, 0, true);
       } else if (event.type === "caught") {
         this.sparks.burst(squadX, 0.9, 0, WHITE, 10, 3);
@@ -531,7 +569,7 @@ export class LaneScene {
         this.drawStatue(entity);
       } else if (entity.kind === "pickup") {
         const bob = Math.sin(this.clock * 5 + entity.id) * 0.06;
-        this.tiles.add(this.matrix.makeTranslation(x, 0.85 + bob, -entity.z), LEAF);
+        this.tiles.add(this.matrix.makeTranslation(x, 0.85 + bob, -entity.z), BOARD);
       } else if (entity.kind === "creature" && entity.hp > 0) {
         const scale = CREATURE_SCALE[entity.size];
         const stride = this.clock * (entity.size === "boss" ? 6 : 11) + entity.id;
@@ -541,7 +579,7 @@ export class LaneScene {
         this.creatures.add({ x, y: hop, z: -entity.z, scale, turn: 0, stride }, body);
         if (entity.size === "boss") {
           this.crown.visible = true;
-          this.crown.position.set(x, hop + 1.52 * scale, -entity.z);
+          this.crown.position.set(x, hop + CREATURE_TOP * scale, -entity.z);
           this.crown.scale.setScalar(scale);
         }
       }

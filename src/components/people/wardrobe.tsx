@@ -101,7 +101,7 @@ export function Wardrobe({
       <div className="overflow-y-auto p-4 pt-14 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-4">
         <div className="flex justify-center gap-2">
           {arrows(-1)}
-          <canvas ref={canvasRef} className="w-48 h-80 rounded-3xl bg-[#bfe3f4]" />
+          <canvas ref={canvasRef} className="w-48 h-80 rounded-3xl bg-sky" />
           {arrows(1)}
         </div>
         {missing && (

@@ -15,6 +15,9 @@ village and trade with the villages of others.
   nobody can eat, push or beat anybody else.
 - **Looks:** gold buys other snakes, cars, uniforms and hats. They change how things look and never how well one
   plays.
+- **Styles:** besides the usual one there is a pink world of dolls and a land of heroes with armour and crystals. A
+  style changes every colour, building, creature and game, but only on the device that chose it: the server is not
+  told, so nobody can see which style somebody else has.
 - **Who plays:** beside the map is a list of everybody who plays right now. A touch shows where they are.
 - **Friends:** a link or a QR code invites a friend. When the friend founds a village, a gift with gold and bricks
   waits for whoever sent the link. The game counts friends, but it does not write down who they are.
@@ -57,6 +60,9 @@ npm test
 - **Side by side, not one game.** Everybody plays by their own rules on their own device, and only a few numbers go
   to the others: the head of a snake, the place of a car, the lane of a squad. The rest is worked out again there,
   so a slow line never holds up a game.
+- **One plan, three styles.** Buildings, cars and landscapes are put together from a few shapes and paints. A style
+  (`src/lib/themes.ts`, `src/components/theme`) brings other shapes and paints and some decoration, so everything
+  that is added to the game has all three looks from the start.
 - **Many villages, few draw calls.** All pieces of the same shape are drawn in one call. From far away villages
   turn into a map with one or two shapes for each building.
 

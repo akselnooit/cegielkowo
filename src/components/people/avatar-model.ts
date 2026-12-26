@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { painted } from "@/components/shared/painted";
+import { crystal, heart } from "@/components/theme/shapes";
+import { THEME, dye } from "@/components/theme/theme";
 import type { Look } from "@/lib/avatar";
 import type { Limb, Pose } from "@/lib/avatar-moves";
 
@@ -16,7 +18,7 @@ const HEAD = 1.62;
 
 export const SKINS = [0xf8d9bc, 0xeebd90, 0xc88b5b, 0x8b5b3c, 0x8fcf83, 0xb9a5ea];
 export const HAIR_COLORS = [0x3a2a21, 0x7b4b26, 0xd9a441, 0xf4e3a1, 0xc2502e, 0x6f62d2];
-export const OUTFITS = [0xd9534a, 0x4f86b8, 0x5f9a6e, 0xf0b32e, 0xe88aa5, 0x9d7fd1, 0x3fa7a0, 0xf28c3a];
+export const OUTFITS = [0xd9534a, 0x4f86b8, 0x5f9a6e, 0xf0b32e, 0xe88aa5, 0x9d7fd1, 0x3fa7a0, 0xf28c3a].map(dye);
 
 /** Under these hats there is no room for hair that stands up: a pirate, an astronaut. */
 const FLAT_HAIR = new Set([9, 11]);
@@ -42,9 +44,13 @@ class AvatarKit {
   readonly tube = new THREE.CylinderGeometry(1, 1, 1, 12);
   readonly cone = new THREE.ConeGeometry(1, 1, 12);
   readonly smile = new THREE.TorusGeometry(1, 0.16, 6, 12, Math.PI);
+  readonly skirt = new THREE.CylinderGeometry(0.5, 1, 1, 18);
+  readonly heart = heart();
+  readonly crystal = crystal(1, 1);
 
   dispose(): void {
-    for (const shape of [this.ball, this.cap, this.tube, this.cone, this.smile]) shape.dispose();
+    const { ball, cap, tube, cone, smile, skirt } = this;
+    for (const shape of [ball, cap, tube, cone, smile, skirt, this.heart, this.crystal]) shape.dispose();
   }
 }
 
@@ -187,6 +193,76 @@ function hatPieces({ ball, cap, tube, cone }: AvatarKit, hat: number): Piece[] {
   }
 }
 
+/** What a style adds to a figure, and what it changes about the usual clothes. */
+interface Costume {
+  body: Piece[];
+  head: Piece[];
+  /** On both arms and legs, measured from the shoulder and the hip. */
+  arm: Piece[];
+  leg: Piece[];
+  trousers: number;
+  shoes: number;
+}
+
+/** Every second dress has a wide skirt, the others are glittering suits with a bow tie. */
+function dollCostume({ ball, cone, skirt, tube, heart: love }: AvatarKit, outfit: number, choice: number, skin: number): Costume {
+  const [rose, plum] = [0xff3f9b, 0x5b1a3f];
+  const isDress = choice % 2 === 0;
+  const lashes = [-1, 1].flatMap((side) =>
+    [0.25, 0.65].map((turn): Piece => ({ shape: tube, color: plum, at: [side * (0.19 + turn * 0.04), 0.1 - turn * 0.02, 0.385], size: [0.009, 0.075, 0.009], turn: [0, 0, -side * (turn + 0.2)] }))
+  );
+  return {
+    trousers: isDress ? skin : 0xffffff,
+    shoes: rose,
+    head: [
+      ...lashes,
+      { shape: ball, color: 0xe0357f, at: [0, -0.165, 0.375], size: [0.06, 0.022, 0.03] },
+      ...[-1, 1].map((side): Piece => ({ shape: ball, color: GOLD, at: [side * 0.44, -0.12, 0.02], size: [0.035, 0.05, 0.035] })),
+    ],
+    body: isDress
+      ? [
+          { shape: skirt, color: outfit, at: [0, 0.66, 0], size: [0.52, 0.42, 0.48] },
+          { shape: skirt, color: 0xffffff, at: [0, 0.46, 0], size: [0.55, 0.05, 0.51] },
+          { shape: tube, color: rose, at: [0, 0.86, 0], size: [0.3, 0.07, 0.24] },
+          { shape: love, color: GOLD, at: [0, 1.06, 0.27], size: [0.17, 0.17, 0.12] },
+        ]
+      : [
+          ...[-1, 1].map((side): Piece => ({ shape: cone, color: rose, at: [side * 0.08, 1.27, 0.24], size: [0.075, 0.15, 0.05], turn: [0, 0, side * (Math.PI / 2)] })),
+          { shape: love, color: GOLD, at: [0.17, 1.06, 0.22], size: [0.11, 0.11, 0.1] },
+          { shape: tube, color: GOLD, at: [0, 0.76, 0], size: [0.31, 0.05, 0.25] },
+        ],
+    arm: [{ shape: tube, color: GOLD, at: [0, -0.35, 0], size: [0.112, 0.045, 0.112] }],
+    leg: [{ shape: tube, color: rose, at: [0, -0.55, -0.1], size: [0.03, 0.1, 0.03] }],
+  };
+}
+
+/** Armour with golden edges, a stone that glows, and a cape in the colour of the clothes. */
+function heroCostume({ ball, cone, tube, crystal: stone }: AvatarKit, outfit: number): Costume {
+  const [steel, dark, glow] = [0x6d7f94, 0x33404f, 0x5ff0e4];
+  const gold = 0xd3ae62;
+  return {
+    trousers: dark,
+    shoes: steel,
+    head: [
+      { shape: tube, color: gold, at: [0, 0.2, 0], size: [0.435, 0.05, 0.41] },
+      { shape: stone, color: glow, at: [0, 0.21, 0.41], size: [0.1, 0.14, 0.06] },
+    ],
+    body: [
+      { shape: ball, color: steel, at: [0, 1.04, 0.05], size: [0.33, 0.3, 0.25] },
+      { shape: stone, color: glow, at: [0, 1.06, 0.3], size: [0.15, 0.21, 0.09] },
+      { shape: tube, color: gold, at: [0, 0.78, 0], size: [0.33, 0.07, 0.27] },
+      { shape: ball, color: outfit, at: [0, 0.72, -0.27], size: [0.4, 0.58, 0.075], turn: [0.12, 0, 0] },
+      { shape: tube, color: gold, at: [0, 1.27, -0.04], size: [0.25, 0.06, 0.22] },
+    ],
+    arm: [
+      { shape: ball, color: gold, at: [0, 0.03, 0], size: [0.185, 0.14, 0.185] },
+      { shape: cone, color: gold, at: [0, 0.18, 0], size: [0.07, 0.17, 0.07] },
+      { shape: tube, color: steel, at: [0, -0.33, 0], size: [0.115, 0.14, 0.115] },
+    ],
+    leg: [{ shape: ball, color: gold, at: [0, -0.25, 0.09], size: [0.09, 0.09, 0.06] }],
+  };
+}
+
 /** The figure of a player: a body, a head, two arms and two legs that move on their own. */
 export class AvatarModel {
   readonly root = new THREE.Group();
@@ -201,14 +277,29 @@ export class AvatarModel {
     const { ball, tube, smile } = kit;
     const skin = SKINS[look.skin];
     const outfit = OUTFITS[look.outfit];
-    const trousers = new THREE.Color(outfit).lerp(new THREE.Color(0x26324a), 0.62).getHex();
+    const costume: Costume =
+      THEME === "doll"
+        ? dollCostume(kit, outfit, look.outfit, skin)
+        : THEME === "heroes"
+          ? heroCostume(kit, outfit)
+          : {
+              body: [],
+              head: [],
+              arm: [],
+              leg: [],
+              trousers: new THREE.Color(outfit).lerp(new THREE.Color(0x26324a), 0.62).getHex(),
+              shoes: DARK,
+            };
+    const { trousers } = costume;
     const down = -MIDDLE;
+    const lowered = (pieces: Piece[]) => pieces.map((piece): Piece => ({ ...piece, at: [piece.at[0], piece.at[1] + down, piece.at[2]] }));
 
     this.add(this.middle, [
       { shape: ball, color: outfit, at: [0, 0.98 + down, 0], size: [0.34, 0.4, 0.26] },
       { shape: ball, color: trousers, at: [0, 0.7 + down, 0], size: [0.31, 0.2, 0.25] },
       { shape: ball, color: WHITE, at: [0, 1.08 + down, 0.245], size: [0.045, 0.045, 0.03] },
       { shape: ball, color: WHITE, at: [0, 0.94 + down, 0.262], size: [0.045, 0.045, 0.03] },
+      ...lowered(costume.body),
     ]);
     const head = this.add(this.middle, [
       { shape: ball, color: skin, at: [0, 0, 0], size: [0.43, 0.41, 0.4] },
@@ -221,6 +312,7 @@ export class AvatarModel {
       { shape: smile, color: DARK, at: [0, -0.1, 0.385], size: [0.085, 0.07, 0.07], turn: [0, 0, Math.PI] },
       ...hairPieces(kit, FLAT_HAIR.has(look.hat) && look.hair > 2 ? 0 : look.hair, HAIR_COLORS[look.hairColor]),
       ...hatPieces(kit, look.hat),
+      ...costume.head,
     ]);
     head.position.y = HEAD + down;
 
@@ -235,12 +327,14 @@ export class AvatarModel {
         { shape: ball, color: outfit, at: [0, -0.02, 0], size: [0.125, 0.125, 0.125] },
         { shape: tube, color: outfit, at: [0, -0.2, 0], size: [0.095, 0.36, 0.095] },
         { shape: ball, color: skin, at: [0, -0.44, 0], size: [0.12, 0.12, 0.12] },
+        ...costume.arm,
       ])
     );
     this.legs = [1, -1].map((side) =>
       limb(side, HIP, [
         { shape: tube, color: trousers, at: [0, -0.24, 0], size: [0.12, 0.5, 0.12] },
-        { shape: ball, color: DARK, at: [0, -0.52, 0.05], size: [0.15, 0.1, 0.22] },
+        { shape: ball, color: costume.shoes, at: [0, -0.52, 0.05], size: [0.15, 0.1, 0.22] },
+        ...costume.leg,
       ])
     );
     for (const part of [...this.middle.children] as THREE.Mesh[]) {

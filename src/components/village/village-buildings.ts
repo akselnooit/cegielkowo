@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { dressBuilding } from "@/components/theme/dress-up";
 import { flag, put, tree, type Builder, type Hue, type Spinner, type Triple } from "@/components/village/building-parts";
 import { WORKSHOPS } from "@/components/village/village-workshops";
 import type { BuildingId } from "@/lib/village";
@@ -206,6 +207,7 @@ export function createBuilding(id: BuildingId, floor: number): BuiltHouse {
   const spinners: Spinner[] = [];
   if (floor > 0) {
     BUILDERS[id](group, floor, spinners);
+    dressBuilding(group, floor);
   } else {
     put(group, "box", "soil", [0, 0.04, 0], [3.2, 0.08, 3]);
     for (const [x, z] of [[-1.6, -1.5], [1.6, -1.5], [-1.6, 1.5], [1.6, 1.5]]) {

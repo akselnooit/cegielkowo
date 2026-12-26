@@ -15,7 +15,7 @@ export function Sheet({
 }) {
   return (
     <div className="absolute inset-0 z-20 flex items-end sm:items-center justify-center">
-      <button type="button" aria-hidden="true" tabIndex={-1} onClick={onClose} className="absolute inset-0 bg-ink/25" />
+      <button type="button" aria-hidden="true" tabIndex={-1} onClick={onClose} className="absolute inset-0 bg-shade/30" />
       <section
         role="dialog"
         aria-label={label}

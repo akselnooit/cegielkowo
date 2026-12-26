@@ -25,6 +25,67 @@
 
     --color-brass: 176 127 46; /* #B07F2E */
     --color-brass-soft: 249 240 222; /* #F9F0DE */
+
+    /* Behind an open panel, and behind the pages without a picture of the world. */
+    --color-shade: 28 27 25;
+    --color-meadow: 169 200 139;
+    --color-sky: 191 227 244;
+  }
+
+  /* The pink world of the dolls. */
+  :root[data-theme="doll"] {
+    --color-paper: 255 246 251;
+    --color-paper-subtle: 255 235 245;
+    --color-paper-elevated: 255 255 255;
+    --color-paper-muted: 255 219 236;
+
+    --color-ink: 91 26 63;
+    --color-ink-muted: 142 62 106;
+    --color-ink-subtle: 176 108 144;
+
+    --color-line: 255 208 230;
+    --color-line-strong: 247 166 204;
+
+    --color-sage: 214 24 127;
+    --color-sage-soft: 255 224 240;
+
+    --color-terracotta: 150 62 196;
+    --color-terracotta-soft: 245 231 255;
+
+    --color-brass: 206 104 4;
+    --color-brass-soft: 255 242 209;
+
+    --color-shade: 91 26 63;
+    --color-meadow: 255 179 212;
+    --color-sky: 255 220 238;
+  }
+
+  /* The dark blue and gold of the land of heroes. Letters are light here, and those on a button are dark. */
+  :root[data-theme="heroes"] {
+    --color-paper: 11 24 42;
+    --color-paper-subtle: 16 33 56;
+    --color-paper-elevated: 24 43 70;
+    --color-paper-muted: 36 58 88;
+
+    --color-ink: 240 230 210;
+    --color-ink-muted: 200 190 164;
+    --color-ink-subtle: 152 154 150;
+
+    --color-line: 50 72 102;
+    --color-line-strong: 134 108 60;
+
+    --color-sage: 46 200 188;
+    --color-sage-soft: 18 62 78;
+
+    --color-terracotta: 240 132 96;
+    --color-terracotta-soft: 66 40 48;
+
+    --color-brass: 214 178 104;
+    --color-brass-soft: 58 52 40;
+
+    --color-shade: 2 8 18;
+    --color-meadow: 38 74 70;
+    --color-sky: 30 58 84;
   }
 
   html,

@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { PAINTS, type Hue } from "@/components/village/building-parts";
 import { PartBatch } from "@/components/shared/part-batch";
+import { BUILDING_SHAPES } from "@/components/theme/shapes";
+import { THEME } from "@/components/theme/theme";
 import { floorOf, placeOf, type BuildingId, type Village } from "@/lib/village";
 import type { Point } from "@/lib/world";
 
@@ -38,12 +40,12 @@ const CAPACITY = 5_000;
 export class MapBuildings {
   private readonly boxes = new PartBatch(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), CAPACITY, false);
   private readonly roofs = new PartBatch(
-    new THREE.ConeGeometry(0.72, 1, 4).rotateY(Math.PI / 4),
+    BUILDING_SHAPES.roof(),
     new THREE.MeshLambertMaterial(),
     CAPACITY,
     false
   );
-  private readonly cones = new PartBatch(new THREE.ConeGeometry(0.5, 1, 7), new THREE.MeshLambertMaterial(), CAPACITY, false);
+  private readonly cones = new PartBatch(THEME === "classic" ? new THREE.ConeGeometry(0.5, 1, 7) : BUILDING_SHAPES.cone(), new THREE.MeshLambertMaterial(), CAPACITY, false);
   private readonly matrix = new THREE.Matrix4();
 
   constructor(scene: THREE.Scene) {

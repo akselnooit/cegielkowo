@@ -88,6 +88,11 @@ export const pl = {
     done: "Gotowe",
   },
 
+  themes: {
+    title: "Zmień styl gry",
+    names: { classic: "Zwykły styl", doll: "Różowy świat lalek", heroes: "Kraina bohaterów" },
+  },
+
   playing: {
     title: "Kto teraz gra",
     you: "Ty",

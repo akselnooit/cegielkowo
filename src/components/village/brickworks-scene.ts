@@ -1,21 +1,21 @@
 import * as THREE from "three";
 import { LabelLayer, Sparks } from "@/components/shared/effects";
 import { PartBatch } from "@/components/shared/part-batch";
+import { cut } from "@/components/theme/shapes";
+import { LUMPS } from "@/components/theme/signs";
+import { color, hue, themed } from "@/components/theme/theme";
 import {
   BELTS,
   HALF_BELT,
   directionOf,
   type BrickworksEvent,
   type BrickworksGame,
-  type LumpKind,
 } from "@/lib/brickworks";
 
-const color = (hex: number) => new THREE.Color(hex);
 const BELT_GAP = 2.7;
 /** The finished bricks lie in front of the belts, ten in a row. */
 const PILE_Z = (BELTS / 2) * BELT_GAP + 0.9;
 const PILE_SIZE = 0.68;
-const CLAY: Record<LumpKind, THREE.Color> = { clay: color(0xb5764f), gold: color(0xf0b32e), stone: color(0x8f8b85) };
 const BRICK = color(0xc8643c);
 const STRIPE = color(0x6d675f);
 const DUST = color(0xe9dcc8);
@@ -57,8 +57,8 @@ export class BrickworksScene {
     this.renderer = this.keep(new THREE.WebGLRenderer({ canvas, antialias: true }));
     this.renderer.shadowMap.enabled = true;
     this.scene.background = color(0xe7d3b5);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xd9b48c, 2));
-    const sun = this.keep(new THREE.DirectionalLight(0xfff1d6, 2));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, hue(0xd9b48c), 2));
+    const sun = this.keep(new THREE.DirectionalLight(hue(0xfff1d6), 2));
     sun.position.set(-5, 14, 7);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -71,7 +71,7 @@ export class BrickworksScene {
     const block = (size: [number, number, number], at: [number, number, number], hex: number) => {
       const mesh = new THREE.Mesh(
         this.keep(new THREE.BoxGeometry(...size)),
-        this.keep(new THREE.MeshLambertMaterial({ color: hex }))
+        this.keep(new THREE.MeshLambertMaterial({ color: hue(hex) }))
       );
       mesh.position.set(...at);
       mesh.receiveShadow = true;
@@ -88,7 +88,7 @@ export class BrickworksScene {
       this.scene.add(item.mesh);
       return item;
     };
-    this.lumps = batch(new THREE.SphereGeometry(0.56, 16, 12), 40);
+    this.lumps = batch(themed(() => new THREE.SphereGeometry(0.56, 16, 12), () => new THREE.SphereGeometry(0.56, 16, 12), () => cut(new THREE.IcosahedronGeometry(0.58, 1)))(), 40);
     this.bricks = batch(new THREE.BoxGeometry(1.15, 0.5, 0.7), 60);
     this.stripes = batch(new THREE.BoxGeometry(0.1, 0.02, 1.35), BELTS * 14, false);
     this.sparks = this.keep(new Sparks(this.scene));
@@ -130,7 +130,7 @@ export class BrickworksScene {
     for (const event of events) {
       const z = beltZ(event.belt);
       if (event.type === "shaped") {
-        const hue = event.bricks > 1 ? CLAY.gold : BRICK;
+        const hue = event.bricks > 1 ? LUMPS.gold : BRICK;
         for (let i = 0; i < event.bricks; i++) {
           this.flying.push({ x: event.x, z, slot: this.pile.length + this.flying.length, age: -i * 0.12, hue });
         }
@@ -138,7 +138,7 @@ export class BrickworksScene {
         this.labels.float(`+${event.bricks}`, event.x, 0.8, z, true);
       } else {
         this.squash.set(event.belt, 0.2);
-        this.sparks.burst(event.x, 0.5, z, event.type === "jammed" ? CLAY.stone : DUST, 10, 3);
+        this.sparks.burst(event.x, 0.5, z, event.type === "jammed" ? LUMPS.stone : DUST, 10, 3);
       }
     }
   }
@@ -161,7 +161,7 @@ export class BrickworksScene {
       const shake = game.jams[lump.belt] > 0 ? Math.sin(game.jams[lump.belt] * 50) * 0.05 : 0;
       const press = 1 - (this.squash.get(lump.belt) ?? 0);
       this.matrix.makeScale(2.1 - flat, flat * press, 1).setPosition(lump.x + shake, 0.42 * flat, beltZ(lump.belt));
-      this.lumps.add(this.matrix, CLAY[lump.kind]);
+      this.lumps.add(this.matrix, LUMPS[lump.kind]);
     }
     this.flying = this.flying.filter((brick) => {
       brick.age += dt;

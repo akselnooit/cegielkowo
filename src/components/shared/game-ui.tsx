@@ -63,7 +63,7 @@ export function useGameScreen(): [Screen, Dispatch<SetStateAction<Screen>>] {
 
 export function Panel({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="absolute inset-0 z-20 flex justify-center px-4 pb-4 pt-[7.75rem] bg-ink/35 overflow-y-auto">
+    <div className="absolute inset-0 z-20 flex justify-center px-4 pb-4 pt-[7.75rem] bg-shade/35 overflow-y-auto">
       <section
         role="dialog"
         aria-label={label}

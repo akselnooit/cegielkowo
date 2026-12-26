@@ -1,7 +1,11 @@
+import { dye, themed } from "@/components/theme/theme";
 import type { Hue } from "@/components/village/building-parts";
 import type { CarSkin, SnakeSkin, SquadSkin } from "@/lib/skins";
 
-/** The colours of everything that can be bought, for the games and for the pictures in the shop. */
+/**
+ * The colours of everything that can be bought, for the games and for the pictures in the shop. What
+ * belongs to everybody has colours of its own in every style.
+ */
 
 export interface SnakePaint {
   /** They take turns along the body, two links each. */
@@ -13,14 +17,14 @@ export interface SnakePaint {
 }
 
 export const SNAKE_PAINTS: Record<SnakeSkin, SnakePaint> = {
-  "snake-classic": { colors: [0xc8643c, 0xf3dcc0] },
-  "snake-candy": { colors: [0xf28bb0, 0xffffff] },
-  "snake-ocean": { colors: [0x2c7fc0, 0x8fd6ef] },
-  "snake-bee": { colors: [0xf5bd2e, 0x322b26] },
-  "snake-dragon": { colors: [0x3f9d4f, 0x8bcf5f], spikes: 0xf08a2c },
-  "snake-rainbow": { colors: [0xe0533d, 0xf28c3a, 0xf5cf3a, 0x4fae6b, 0x3b7fc4, 0x9b59c9] },
-  "snake-galaxy": { colors: [0x33286b, 0x4a3a9c], glitter: 0xffe9a8 },
-  "snake-gold": { colors: [0xf0b32e, 0xffe08a], spikes: 0xfff3c4, glitter: 0xffffff },
+  "snake-classic": { colors: themed([0xc8643c, 0xf3dcc0], [0xff4fa3, 0xffc4e0], [0x1f8f96, 0xd3ae62]) },
+  "snake-candy": { colors: [0xf28bb0, 0xffffff].map(dye) },
+  "snake-ocean": { colors: [0x2c7fc0, 0x8fd6ef].map(dye) },
+  "snake-bee": { colors: [0xf5bd2e, 0x322b26].map(dye) },
+  "snake-dragon": { colors: [0x3f9d4f, 0x8bcf5f].map(dye), spikes: dye(0xf08a2c) },
+  "snake-rainbow": { colors: [0xe0533d, 0xf28c3a, 0xf5cf3a, 0x4fae6b, 0x3b7fc4, 0x9b59c9].map(dye) },
+  "snake-galaxy": { colors: [0x33286b, 0x4a3a9c].map(dye), glitter: dye(0xffe9a8) },
+  "snake-gold": { colors: [0xf0b32e, 0xffe08a].map(dye), spikes: dye(0xfff3c4), glitter: dye(0xffffff) },
 };
 
 /** What a car is made of besides the usual parts. */
@@ -52,19 +56,25 @@ export interface SquadPaint {
 
 /** One soldier after the other wears the next uniform of the list. */
 export const SQUAD_PAINTS: Record<SquadSkin, readonly SquadPaint[]> = {
-  "squad-classic": [{ helmet: 0x8d9aa3, tunic: 0xb86443, boots: 0x4a3a2e }],
-  "squad-forest": [{ helmet: 0x4f8f55, tunic: 0x7fb06a, boots: 0x5a3f2a }],
-  "squad-ocean": [{ helmet: 0xffffff, tunic: 0x2c7fc0, boots: 0x1f3f66 }],
-  "squad-candy": [
-    { helmet: 0xf28bb0, tunic: 0xffffff, boots: 0xd9607e },
-    { helmet: 0xffffff, tunic: 0xf28bb0, boots: 0xd9607e },
+  "squad-classic": [
+    themed(
+      { helmet: 0x8d9aa3, tunic: 0xb86443, boots: 0x4a3a2e },
+      { helmet: 0xf6cf6a, tunic: 0xff4fa3, boots: 0xd6187f },
+      { helmet: 0x74879c, tunic: 0x2b6fae, boots: 0x33404f }
+    ),
   ],
-  "squad-ninja": [{ helmet: 0x2a2624, tunic: 0x3b3835, boots: 0xd9453d }],
-  "squad-rainbow": [0xe0533d, 0xf28c3a, 0xf5cf3a, 0x4fae6b, 0x3b7fc4, 0x9b59c9].map((tunic) => ({
-    helmet: 0xffffff,
+  "squad-forest": [{ helmet: dye(0x4f8f55), tunic: dye(0x7fb06a), boots: dye(0x5a3f2a) }],
+  "squad-ocean": [{ helmet: dye(0xffffff), tunic: dye(0x2c7fc0), boots: dye(0x1f3f66) }],
+  "squad-candy": [
+    { helmet: dye(0xf28bb0), tunic: dye(0xffffff), boots: dye(0xd9607e) },
+    { helmet: dye(0xffffff), tunic: dye(0xf28bb0), boots: dye(0xd9607e) },
+  ],
+  "squad-ninja": [{ helmet: dye(0x2a2624), tunic: dye(0x3b3835), boots: dye(0xd9453d) }],
+  "squad-rainbow": [0xe0533d, 0xf28c3a, 0xf5cf3a, 0x4fae6b, 0x3b7fc4, 0x9b59c9].map(dye).map((tunic) => ({
+    helmet: dye(0xffffff),
     tunic,
     boots: tunic,
   })),
-  "squad-knight": [{ helmet: 0xdfe5ea, tunic: 0x7a6fd0, boots: 0x8d9aa3 }],
-  "squad-gold": [{ helmet: 0xffe08a, tunic: 0xf0b32e, boots: 0xb07f2e }],
+  "squad-knight": [{ helmet: dye(0xdfe5ea), tunic: dye(0x7a6fd0), boots: dye(0x8d9aa3) }],
+  "squad-gold": [{ helmet: dye(0xffe08a), tunic: dye(0xf0b32e), boots: dye(0xb07f2e) }],
 };

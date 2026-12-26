@@ -16,6 +16,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { ThemeDoor } from "@/components/theme/theme-door";
 import { pl } from "@/i18n/pl";
 import type { Wallet } from "@/lib/wallet";
 
@@ -119,6 +120,7 @@ export function SkyControls({
         <button type="button" aria-label={text.zoomOut} onClick={() => onZoom(1 / 0.6)} className={`${round} ${plain}`}>
           <ZoomOut className="w-8 h-8" />
         </button>
+        <ThemeDoor className={`${round} ${plain} order-first text-brass`} iconClass="w-8 h-8" />
       </div>
 
       <nav className="absolute inset-x-0 bottom-0 z-10 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center gap-3 pointer-events-none">

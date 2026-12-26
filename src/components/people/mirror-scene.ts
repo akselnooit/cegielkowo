@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { AvatarModel } from "@/components/people/avatar-model";
+import { hue } from "@/components/theme/theme";
 import type { Look } from "@/lib/avatar";
 import { ACT_SECONDS, poseAt, type ActId } from "@/lib/avatar-moves";
 
@@ -14,7 +15,7 @@ export class MirrorScene {
   private readonly coat = new THREE.MeshLambertMaterial({ vertexColors: true });
   private readonly floor = new THREE.Mesh(
     new THREE.CircleGeometry(0.75, 32).rotateX(-Math.PI / 2),
-    new THREE.MeshLambertMaterial({ color: 0xa9c88b })
+    new THREE.MeshLambertMaterial({ color: hue(0xa9c88b) })
   );
   private model: AvatarModel | null = null;
   private act: { id: ActId; seconds: number } | null = null;
@@ -26,11 +27,11 @@ export class MirrorScene {
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.setSize(192, 320, false);
     this.renderer.shadowMap.enabled = true;
-    const sun = new THREE.DirectionalLight(0xfff1d6, 2.1);
+    const sun = new THREE.DirectionalLight(hue(0xfff1d6), 2.1);
     sun.position.set(-2, 4, 3);
     sun.castShadow = true;
     this.floor.receiveShadow = true;
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c79a, 2), sun, this.floor);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, hue(0xb9c79a), 2), sun, this.floor);
     this.camera.position.set(0, 1.1, 3.5);
     this.camera.lookAt(0, 0.8, 0);
   }

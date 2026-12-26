@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { hue } from "@/components/theme/theme";
 import { BuildingField } from "@/components/village/building-parts";
 import { createBuilding } from "@/components/village/village-buildings";
 import { BUILDING_IDS, type BuildingId } from "@/lib/village";
@@ -12,8 +13,8 @@ export function buildingPictures(): Record<BuildingId, string> {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(SIZE, SIZE, false);
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c79a, 2));
-  const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
+  scene.add(new THREE.HemisphereLight(0xffffff, hue(0xb9c79a), 2));
+  const sun = new THREE.DirectionalLight(hue(0xfff1d6), 2.2);
   sun.position.set(-6, 12, 9);
   scene.add(sun);
   const field = new BuildingField(scene, 60);

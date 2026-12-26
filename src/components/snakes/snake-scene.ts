@@ -1,10 +1,13 @@
 import * as THREE from "three";
-import { CREATURE_COLORS, CreatureBatch, DARK, WHITE } from "@/components/shared/creature-figure";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { CREATURE_COLORS, CreatureBatch, DARK, WHITE, bowShape } from "@/components/shared/creature-figure";
 import { LabelLayer, Sparks } from "@/components/shared/effects";
 import { PartBatch } from "@/components/shared/part-batch";
 import type { Fellow } from "@/components/shared/together-link";
 import { SNAKE_PAINTS } from "@/components/skins/skin-paints";
 import { FriendSnakes, type FriendSnake } from "@/components/snakes/friend-snakes";
+import { crystal, cut, heart } from "@/components/theme/shapes";
+import { THEME, color, dyedColor, hue, themed } from "@/components/theme/theme";
 import {
   FIELD,
   hiddenPlace,
@@ -20,9 +23,8 @@ import {
 import { createRandom } from "@/lib/random";
 import type { SnakeSkin } from "@/lib/skins";
 
-const SKY = 0xd8e6e4;
+const SKY = hue(0xd8e6e4);
 const ROCK_HEIGHT = 4.4;
-const color = (hex: number) => new THREE.Color(hex);
 
 const GOLD = color(0xf0b32e);
 const LEAF = color(0x4f8f55);
@@ -33,36 +35,39 @@ interface Paint {
   spikes?: THREE.Color;
   glitter?: THREE.Color;
 }
-const BOSS_PAINT: Paint = { colors: [color(0x7a4fa3), color(0x4f3570)] };
+const BOSS_PAINT: Paint = { colors: [0x7a4fa3, 0x4f3570].map(dyedColor) };
 const RIVAL_PAINTS: Paint[] = [
   [0x4f9d8a, 0x7fc4b0],
   [0x5b86c4, 0x9dbbe6],
   [0xc7638c, 0xeaa6c0],
   [0x8fa63a, 0xc9d977],
   [0xb08a2e, 0xe6cd7d],
-].map((pair) => ({ colors: pair.map(color) }));
+].map((pair) => ({ colors: pair.map(dyedColor) }));
 const SKIN_PAINTS = Object.fromEntries(
   Object.entries(SNAKE_PAINTS).map(([skin, { colors, spikes, glitter }]): [string, Paint] => [
     skin,
     {
-      colors: colors.map(color),
-      spikes: spikes === undefined ? undefined : color(spikes),
-      glitter: glitter === undefined ? undefined : color(glitter),
+      colors: colors.map((hex) => new THREE.Color(hex)),
+      spikes: spikes === undefined ? undefined : new THREE.Color(spikes),
+      glitter: glitter === undefined ? undefined : new THREE.Color(glitter),
     },
   ])
 ) as Record<SnakeSkin, Paint>;
-const FRUIT_COLORS = [0xd6453d, 0xf08a2c, 0x8a4fa0, 0xe8c832].map(color);
+const FRUIT_COLORS = [0xd6453d, 0xf08a2c, 0x8a4fa0, 0xe8c832].map(dyedColor);
 const POWER_COLORS: Record<PowerId, THREE.Color> = {
-  pierce: color(0xe0533d),
-  swap: color(0x3f9d6b),
-  hypnosis: color(0x9b59c9),
-  magnet: color(0x3b7fc4),
-  speed: color(0xf0b32e),
+  pierce: dyedColor(0xe0533d),
+  swap: dyedColor(0x3f9d6b),
+  hypnosis: dyedColor(0x9b59c9),
+  magnet: dyedColor(0x3b7fc4),
+  speed: dyedColor(0xf0b32e),
 };
+
+/** What every snake wears on its head: nothing, a bow, or two horns. */
+const HEADGEAR = new THREE.Color(themed(0xffffff, 0xff3f9b, 0xd3ae62));
 
 interface RockView {
   group: THREE.Group;
-  material: THREE.MeshLambertMaterial;
+  materials: THREE.MeshLambertMaterial[];
 }
 
 /** Draws the snake game. The camera looks down at a slant, so a tall rock really hides what lies behind it. */
@@ -81,10 +86,11 @@ export class SnakeScene {
   private readonly coins: PartBatch;
   private readonly gems: PartBatch;
   private readonly spikes: PartBatch;
+  private readonly headgear: PartBatch;
   private readonly friends = new FriendSnakes();
   private readonly crown: THREE.Mesh;
   private readonly magnetRing: THREE.Mesh;
-  private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.1);
+  private readonly sun = new THREE.DirectionalLight(hue(0xfff1d6), 2.1);
   private readonly rocks = new Map<number, RockView>();
   private readonly disposables: { dispose(): void }[] = [];
   private readonly view = new THREE.Vector3();
@@ -113,7 +119,7 @@ export class SnakeScene {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene.background = new THREE.Color(SKY);
 
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c79a, 1.9));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, hue(0xb9c79a), 1.9));
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
     this.sun.shadow.bias = -0.002;
@@ -131,11 +137,23 @@ export class SnakeScene {
     this.links = this.batch(new THREE.SphereGeometry(1, 16, 12), 1250);
     this.eyes = this.batch(new THREE.SphereGeometry(1, 12, 10), 40, { shadow: false });
     this.pupils = this.batch(new THREE.SphereGeometry(1, 8, 8), 40, { shadow: false });
-    this.fruits = this.batch(new THREE.SphereGeometry(0.34, 12, 10), 90);
-    this.leaves = this.batch(new THREE.ConeGeometry(0.1, 0.3, 5), 90, { shadow: false });
-    this.coins = this.batch(new THREE.CylinderGeometry(0.34, 0.34, 0.1, 18).rotateX(Math.PI / 2), 90);
+    // Fruit, strawberries in the shape of hearts, or bottles with something that glows.
+    const fruit = themed(() => new THREE.SphereGeometry(0.34, 12, 10), () => heart(0.78), () => cut(new THREE.IcosahedronGeometry(0.34, 0)));
+    const stalk = themed(() => new THREE.ConeGeometry(0.1, 0.3, 5), () => new THREE.ConeGeometry(0.14, 0.18, 5), () => new THREE.CylinderGeometry(0.1, 0.12, 0.24, 6));
+    this.fruits = this.batch(fruit(), 90);
+    this.leaves = this.batch(stalk(), 90, { shadow: false });
+    this.coins = this.batch(new THREE.CylinderGeometry(0.34, 0.34, 0.1, themed(18, 18, 6)).rotateX(Math.PI / 2), 90);
     this.gems = this.batch(new THREE.OctahedronGeometry(0.48), 12, { glow: true });
     this.spikes = this.batch(new THREE.ConeGeometry(0.42, 1, 6), 120, { shadow: false });
+
+    const horns = () => {
+      const pair = [-1, 1].map((side) => new THREE.ConeGeometry(0.17, 0.8, 6).rotateX(side * 0.5).translate(-0.25, 0.3, side * 0.52));
+      const whole = mergeGeometries(pair);
+      for (const horn of pair) horn.dispose();
+      return whole;
+    };
+    // Both look along +x, like a snake with the heading 0.
+    this.headgear = this.batch(THEME === "heroes" ? horns() : bowShape(1.5).rotateY(Math.PI / 2), 40);
 
     this.crown = new THREE.Mesh(
       this.keep(new THREE.CylinderGeometry(0.62, 0.44, 0.5, 7, 1, true)),
@@ -169,7 +187,7 @@ export class SnakeScene {
     const plane = (size: number, hex: number, y: number) => {
       const mesh = new THREE.Mesh(
         this.keep(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2)),
-        this.keep(new THREE.MeshLambertMaterial({ color: hex }))
+        this.keep(new THREE.MeshLambertMaterial({ color: hue(hex) }))
       );
       mesh.position.y = y;
       mesh.receiveShadow = true;
@@ -181,8 +199,10 @@ export class SnakeScene {
     // Tufts and flowers show that the snake is moving; without them the lawn looks still.
     const random = createRandom(7);
     const tufts = this.batch(new THREE.ConeGeometry(0.16, 0.3, 4), 240, { shadow: false });
-    const flowers = this.batch(new THREE.SphereGeometry(0.13, 8, 6), 160, { shadow: false });
-    const hedge = this.batch(new THREE.SphereGeometry(1.15, 10, 8), 140);
+    const flower = themed(() => new THREE.SphereGeometry(0.13, 8, 6), () => heart(0.3, true), () => crystal(0.16, 0.32));
+    const flowers = this.batch(flower(), 160, { shadow: false });
+    const bush = themed(() => new THREE.SphereGeometry(1.15, 10, 8), () => new THREE.SphereGeometry(1.15, 10, 8), () => cut(new THREE.IcosahedronGeometry(1.2, 1)));
+    const hedge = this.batch(bush(), 140);
     const spot = () => (random() * 2 - 1) * (FIELD - 0.6);
     const grass = color(0x9dbd78);
     const petals = [0xffffff, 0xf6d565, 0xe9a3b8].map(color);
@@ -208,11 +228,15 @@ export class SnakeScene {
 
   private addRock(rock: Rock): void {
     const material = this.keep(
-      new THREE.MeshLambertMaterial({ color: 0x9a948a, transparent: true, flatShading: true })
+      new THREE.MeshLambertMaterial({ color: hue(0x9a948a), transparent: true, flatShading: true })
     );
     const group = new THREE.Group();
+    const materials = [material];
+    // Pink cushions pile up as high as rocks do.
+    material.flatShading = THEME !== "doll";
     const stone = (x: number, z: number, radius: number, height: number, turn: number) => {
-      const mesh = new THREE.Mesh(this.keep(new THREE.DodecahedronGeometry(1, 0)), material);
+      const shape = THEME === "doll" ? new THREE.SphereGeometry(1, 16, 12) : new THREE.DodecahedronGeometry(1, 0);
+      const mesh = new THREE.Mesh(this.keep(shape), material);
       mesh.scale.set(radius, height / 1.7, radius);
       mesh.position.set(x, height * 0.42, z);
       mesh.rotation.y = turn;
@@ -224,9 +248,24 @@ export class SnakeScene {
     stone(0, 0, r * 0.98, ROCK_HEIGHT, rock.id);
     stone(-r * 0.62, 0.15, r * 0.62, ROCK_HEIGHT * 0.72, rock.id * 2);
     stone(r * 0.62, 0.1, r * 0.6, ROCK_HEIGHT * 0.78, rock.id * 3);
+    if (THEME !== "classic") {
+      const shine = this.keep(new THREE.MeshLambertMaterial({ color: themed(0xffffff, 0xffc845, 0x27d3c6), transparent: true }));
+      materials.push(shine);
+      const top = new THREE.Mesh(this.keep(THEME === "doll" ? heart(1.5) : crystal(0.9, 2.2)), shine);
+      top.position.set(0, ROCK_HEIGHT * 0.98, 0);
+      group.add(top);
+      if (THEME === "heroes") {
+        for (const side of [-1, 1]) {
+          const small = new THREE.Mesh(this.keep(crystal(0.55, 1.3)), shine);
+          small.position.set(side * r * 0.8, 0.6, r * 0.75);
+          small.rotation.z = -side * 0.35;
+          group.add(small);
+        }
+      }
+    }
     group.position.set(rock.x, 0, rock.z);
     this.scene.add(group);
-    this.rocks.set(rock.id, { group, material });
+    this.rocks.set(rock.id, { group, materials });
   }
 
   resize(width: number, height: number, pixelRatio: number): void {
@@ -340,6 +379,12 @@ export class SnakeScene {
       const reach = radius * 0.2;
       this.ball(this.pupils, ex + Math.cos(look) * reach, ey + radius * 0.2, ez + Math.sin(look) * reach, radius * 0.24, DARK);
     }
+    if (THEME !== "classic" && snake.kind !== "boss") {
+      this.turn.setFromEuler(this.euler.set(0, -forward, 0));
+      const back = THEME === "doll" ? 0.35 : 0.1;
+      this.place.set(head.x - Math.cos(forward) * radius * back, radius * 2.15, head.z - Math.sin(forward) * radius * back);
+      this.headgear.add(this.matrix.compose(this.place, this.turn, this.size.setScalar(radius * 1.25)), HEADGEAR);
+    }
     if (snake.kind === "boss") {
       this.crown.position.set(head.x - Math.cos(forward) * 0.3, radius * 2.35, head.z - Math.sin(forward) * 0.3);
       this.crown.rotation.y = -forward;
@@ -381,7 +426,7 @@ export class SnakeScene {
       // A rock turns to glass while the player is behind it, which also shows what it hid.
       const behind = Math.abs(head.x - rock.x) < rock.radius + 1.3 && head.z < rock.z && head.z > rock.z - 5.5;
       const goal = behind ? 0.3 : 1;
-      rockView.material.opacity += (goal - rockView.material.opacity) * Math.min(1, dt * 9);
+      for (const material of rockView.materials) material.opacity += (goal - material.opacity) * Math.min(1, dt * 9);
       if (!rock.power) continue;
       const place = hiddenPlace(rock);
       this.turn.setFromEuler(this.euler.set(0, this.clock * 2.4, 0));
@@ -458,6 +503,7 @@ export class SnakeScene {
       this.coins,
       this.gems,
       this.spikes,
+      this.headgear,
     ];
     for (const batch of batches) batch.begin();
     for (const { friend, snake } of friends) this.drawSnake(state, snake, SKIN_PAINTS[friend.worn.snake]);

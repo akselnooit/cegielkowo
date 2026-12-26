@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { painted } from "@/components/shared/painted";
+import { crystal, heart } from "@/components/theme/shapes";
+import { THEME, dye, themed } from "@/components/theme/theme";
 import { TUFTS, type Pet, type PetKind } from "@/lib/pet-care";
 
 type Triple = [number, number, number];
@@ -46,6 +48,8 @@ export class PetKit {
   readonly cone = new THREE.ConeGeometry(1, 1, 12);
   readonly tube = new THREE.CylinderGeometry(1, 1, 1, 12);
   readonly ring = new THREE.TorusGeometry(1, 0.16, 8, 24);
+  readonly heart = heart();
+  readonly crystal = crystal(1, 1);
   private readonly paints: THREE.Material[] = [];
 
   paint(hex: number): THREE.MeshLambertMaterial {
@@ -55,7 +59,7 @@ export class PetKit {
   }
 
   dispose(): void {
-    for (const shape of [this.ball, this.cone, this.tube, this.ring]) shape.dispose();
+    for (const shape of [this.ball, this.cone, this.tube, this.ring, this.heart, this.crystal]) shape.dispose();
     for (const paint of this.paints) paint.dispose();
   }
 }
@@ -87,8 +91,8 @@ export class PetModel {
     this.kind = kind;
     this.phase = id * 1.37;
     const [furHex, secondHex] = COATS[id % COATS.length];
-    const fur = this.furPaint(furHex);
-    const second = this.furPaint(secondHex);
+    const fur = this.furPaint(dye(furHex));
+    const second = this.furPaint(dye(secondHex));
     const dark = kit.paint(0x2a2624);
     const white = kit.paint(0xffffff);
     const pink = kit.paint(0xe88f9c);
@@ -103,7 +107,7 @@ export class PetModel {
         this.put(this.body, ball, second, [x, 0.12, z + 0.07], [0.2, 0.13, 0.25]);
       }
     }
-    this.put(this.body, kit.ring, kit.paint(COLLARS[id % COLLARS.length]), [0, 1.3, 0.34], [0.38, 0.38, 0.5], [1.2, 0, 0]);
+    this.put(this.body, kit.ring, kit.paint(themed(COLLARS[id % COLLARS.length], 0xff3f9b, 0x3c4a5c)), [0, 1.3, 0.34], [0.38, 0.38, 0.5], [1.2, 0, 0]);
     this.put(this.body, ball, kit.paint(0xf0b32e), [0, 1.12, 0.74], [0.09, 0.09, 0.09]);
 
     this.head.position.set(0, 1.78, 0.42);
@@ -156,11 +160,39 @@ export class PetModel {
       this.tufts.push(tuft);
     }
 
-    const dish = kit.paint(dog ? 0x4f86b8 : 0xe88aa5);
+    this.dress();
+
+    const dish = kit.paint(themed(dog ? 0x4f86b8 : 0xe88aa5, dog ? 0xb794f6 : 0xff5fae, dog ? 0x2b6fae : 0x7a55c0));
     this.put(this.bowl, tube, dish, [0, 0.13, 0], [0.46, 0.26, 0.46]);
     this.meal = this.put(this.bowl, ball, kit.paint(0x9a6a3c), [0, 0.26, 0], [0.4, 0.2, 0.4]);
     this.bowl.position.set(0, 0, 1.35);
     this.group.add(this.bowl);
+  }
+
+  /** A bow, a crown and rosy cheeks, or golden armour with crystals along the back. */
+  private dress(): void {
+    const { kit, head, body } = this;
+    const { ball, cone, tube } = kit;
+    const gold = kit.paint(themed(0xf0b32e, 0xffc845, 0xd3ae62));
+    if (THEME === "doll") {
+      const [rose, blush] = [kit.paint(0xff3f9b), kit.paint(0xffa3c8)];
+      const side = this.kind === "dog" ? 0.42 : 0.4;
+      for (const way of [-1, 1]) {
+        this.put(head, cone, rose, [side + way * 0.15, 0.6, 0.24], [0.17, 0.28, 0.1], [0, 0, way * (Math.PI / 2) - 0.35]);
+        this.put(head, ball, blush, [way * 0.44, -0.16, 0.4], [0.12, 0.08, 0.06]);
+        // Lashes on the outer side of the eyes.
+        for (const lift of [0.1, 0.18]) this.put(head, tube, kit.paint(0x5b1a3f), [way * (0.38 - lift * 0.2), 0.1 + lift, 0.55], [0.012, 0.12, 0.012], [0, 0, -way * (1.3 - lift * 4)]);
+      }
+      this.put(head, ball, gold, [side, 0.6, 0.27], [0.08, 0.08, 0.08]);
+      this.put(body, kit.heart, gold, [0, 1.08, 0.8], [0.26, 0.26, 0.2]);
+    } else if (THEME === "heroes") {
+      const glow = kit.paint(0x5ff0e4);
+      this.put(head, kit.crystal, glow, [0, 0.36, 0.56], [0.15, 0.24, 0.1]);
+      for (const way of [-1, 1]) this.put(head, cone, gold, [way * 0.17, 0.66, 0.2], [0.075, 0.34, 0.075], [0.25, 0, -way * 0.3]);
+      for (const way of [-1, 1]) this.put(body, ball, gold, [way * 0.44, 1.16, 0.12], [0.26, 0.2, 0.3], [0, 0, -way * 0.5]);
+      for (const [y, z, size] of [[1.62, -0.1, 0.4], [1.58, -0.72, 0.34]]) this.put(body, kit.crystal, glow, [0, y, z], [size * 0.5, size, size * 0.5], [-0.35, 0, 0]);
+      this.put(body, kit.crystal, glow, [0, 1.08, 0.8], [0.16, 0.24, 0.12]);
+    }
   }
 
   private furPaint(hex: number): THREE.MeshLambertMaterial {

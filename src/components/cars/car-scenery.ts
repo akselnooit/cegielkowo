@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { flag, put, tree, type Hue } from "@/components/village/building-parts";
+import { roadsideExtra } from "@/components/theme/dress-up";
+import { THEME } from "@/components/theme/theme";
 import type { PlaceId } from "@/lib/car-game";
 import { createRandom } from "@/lib/random";
 
@@ -361,5 +363,5 @@ export function createScenery(place: PlaceId): Scenery {
       });
   const back = new THREE.Group();
   horizon(back);
-  return { sky, ground, road, near: build(near), far: build(far), horizon: back };
+  return { sky, ground, road, near: build(THEME === "classic" ? near : [...near, roadsideExtra]), far: build(far), horizon: back };
 }

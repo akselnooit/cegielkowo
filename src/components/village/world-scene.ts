@@ -5,6 +5,7 @@ import { Walker } from "@/components/people/walker";
 import { CreatureBatch } from "@/components/shared/creature-figure";
 import { LabelLayer, Sparks, type ScreenPoint } from "@/components/shared/effects";
 import { PartBatch } from "@/components/shared/part-batch";
+import { color, hue, themed } from "@/components/theme/theme";
 import { MapBuildings } from "@/components/village/map-buildings";
 import { villageObstacles } from "@/components/village/obstacles";
 import { Sky } from "@/components/village/sky";
@@ -54,7 +55,7 @@ const ROOM_FOR_SIGNS = 11;
 const ROOM_FOR_THOUGHTS = 30;
 /** Villages drawn in full besides the own one; each costs time. */
 const MOST_FULL = 6;
-const GOLD = new THREE.Color(0xf0b32e);
+const GOLD = color(0xf0b32e);
 /** On the map a wagon would be a dot, so it is never drawn shorter than this many pixels. */
 const WAGON_PIXELS = 15;
 const WAGON_LENGTH = 3.4;
@@ -65,6 +66,9 @@ const NAME_DISTANCE = 45;
 /** For so many seconds the eye stays on somebody whom the player wants to see. */
 const SPOT_SECONDS = 6;
 const SPOT_DISTANCE = 20;
+
+/** What the creatures of the other styles dream of, wherever they stand. */
+const DREAMS = themed([], ["💖", "👑", "🎀", "👛", "💄", "👠", "🦄", "💎", "🌸"], ["⚔️", "🛡️", "💎", "🔮", "🐉", "🏹", "📜", "🔥", "⚡"]);
 
 /** What the creatures think of in front of a building. */
 const THOUGHTS: Record<BuildingId, string> = {
@@ -115,7 +119,7 @@ export class WorldScene {
   readonly view = new WorldCamera();
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.1);
+  private readonly sun = new THREE.DirectionalLight(hue(0xfff1d6), 2.1);
   private readonly labels: LabelLayer;
   private readonly sparks: Sparks;
   private readonly ground: WorldGround;
@@ -155,7 +159,7 @@ export class WorldScene {
     this.renderer = this.keep(new THREE.WebGLRenderer({ canvas, antialias: true }));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c79a, 1.9));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, hue(0xb9c79a), 1.9));
     this.keep(this.sun);
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.002;
@@ -545,7 +549,8 @@ export class WorldScene {
         if (person.route.length > 0 || (this.clock * 0.25 + i * 0.29) % 1 > 0.55) return;
         const at = this.labels.project(middle.x + person.x, 1.55, middle.z + person.z);
         if (at.scale < ROOM_FOR_THOUGHTS || !this.isOnScreen(at)) return;
-        this.labels.write(THOUGHTS[person.building], at, Math.min(34, at.scale * 0.42), "#1c1b19", "rgba(255, 255, 255, 0.9)");
+        const thought = DREAMS.length > 0 ? DREAMS[(i * 5 + person.building.length) % DREAMS.length] : THOUGHTS[person.building];
+        this.labels.write(thought, at, Math.min(34, at.scale * 0.42), "#1c1b19", "rgba(255, 255, 255, 0.9)");
       });
     }
   }

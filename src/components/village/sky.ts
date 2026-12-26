@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { PartBatch } from "@/components/shared/part-batch";
+import { color, themed } from "@/components/theme/theme";
 import { createRandom } from "@/lib/random";
 
-const BLUE = new THREE.Color(0xbfe3f4);
-const WHITE = new THREE.Color(0xffffff);
+const BLUE = color(0xbfe3f4);
+/** White, rosy in the evening light, or heavy and dark. */
+const CLOUD = new THREE.Color(themed(0xffffff, 0xfff3fa, 0x3f5f80));
 const FAR = 150;
 
 /** The sky one sees on foot: blue, with white clouds that drift by. From above there is only ground to see. */
@@ -49,7 +51,7 @@ export class Sky {
       this.matrix
         .makeScale(puff.size * 1.25, puff.size * 0.62, puff.size)
         .setPosition(around(puff.x + clock * 0.7, x), puff.y, around(puff.z, z));
-      this.clouds.add(this.matrix, WHITE);
+      this.clouds.add(this.matrix, CLOUD);
     }
     this.clouds.end();
   }

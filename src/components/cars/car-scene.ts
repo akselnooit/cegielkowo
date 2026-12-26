@@ -7,17 +7,17 @@ import { CREATURE_COLORS, CreatureBatch } from "@/components/shared/creature-fig
 import { LabelLayer, Sparks } from "@/components/shared/effects";
 import { PartBatch } from "@/components/shared/part-batch";
 import type { Fellow } from "@/components/shared/together-link";
+import { NOTE } from "@/components/theme/signs";
+import { color, dyedColor, hue } from "@/components/theme/theme";
 import { CURB, ROAD_HALF, isOnCurb, isRideOver, metresOf, type CarEvent, type CarRide } from "@/lib/car-game";
 import type { CarSkin } from "@/lib/skins";
 
-const color = (hex: number) => new THREE.Color(hex);
 const WHITE = color(0xffffff);
 const CURB_COLORS = [color(0xe0533d), WHITE];
-const NOTE = color(0x4fae6b);
-const NOTE_MIDDLE = color(0xe4f5d4);
+const NOTE_MIDDLE = new THREE.Color(0xe4f5d4);
 const GOLD = color(0xf0b32e);
 const FIRE = [color(0xf08a2c), GOLD];
-const CONFETTI = [0xe0533d, 0xf0b32e, 0x4fae6b, 0x3b7fc4, 0x9b59c9].map(color);
+const CONFETTI = [0xe0533d, 0xf0b32e, 0x4fae6b, 0x3b7fc4, 0x9b59c9].map(dyedColor);
 
 /** Metres of road drawn in front of the car and behind it. */
 const AHEAD = 165;
@@ -59,7 +59,7 @@ export class CarScene {
   private readonly ground: THREE.Mesh;
   private readonly road: THREE.Mesh;
   private readonly sunDisc = new THREE.Group();
-  private readonly light = new THREE.DirectionalLight(0xfff1d6, 2.3);
+  private readonly light = new THREE.DirectionalLight(hue(0xfff1d6), 2.3);
   private readonly disposables: { dispose(): void }[] = [];
   private clock = 0;
   /** Seconds since the shot and since the end of the ride. */
@@ -86,8 +86,8 @@ export class CarScene {
 
     this.scenery = createScenery(ride.place);
     this.scene.background = color(this.scenery.sky);
-    this.scene.fog = new THREE.Fog(this.scenery.sky, 70, 210);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, this.scenery.ground, 2.1));
+    this.scene.fog = new THREE.Fog(hue(this.scenery.sky), 70, 210);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, hue(this.scenery.ground), 2.1));
     this.light.castShadow = true;
     this.light.shadow.mapSize.set(1024, 1024);
     this.light.shadow.bias = -0.002;
@@ -101,7 +101,7 @@ export class CarScene {
     const flat = (width: number, length: number, hex: number, y: number) => {
       const mesh = new THREE.Mesh(
         this.keep(new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2)),
-        this.keep(new THREE.MeshLambertMaterial({ color: hex }))
+        this.keep(new THREE.MeshLambertMaterial({ color: hue(hex) }))
       );
       mesh.position.y = y;
       mesh.receiveShadow = true;
@@ -139,7 +139,7 @@ export class CarScene {
       const disc = new THREE.Mesh(
         this.keep(new THREE.CircleGeometry(radius, 40)),
         this.keep(
-          new THREE.MeshBasicMaterial({ color: hex, opacity, transparent: true, fog: false, depthWrite: false })
+          new THREE.MeshBasicMaterial({ color: hue(hex), opacity, transparent: true, fog: false, depthWrite: false })
         )
       );
       disc.position.z = z;

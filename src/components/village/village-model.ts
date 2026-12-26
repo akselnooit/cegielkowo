@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CREATURE_COLORS, type CreatureBatch } from "@/components/shared/creature-figure";
 import type { PartBatch } from "@/components/shared/part-batch";
+import { color } from "@/components/theme/theme";
 import { BuildingField } from "@/components/village/building-parts";
 import { createBuilding, createFreePlot, type BuiltHouse } from "@/components/village/village-buildings";
 import { VillagePets, type PetShapes } from "@/components/village/village-pets";
@@ -15,8 +16,8 @@ export const MOST_VISITED = 14;
 const RISING_SECONDS = 0.7;
 
 export const LOADS: Record<Resource, THREE.Color> = {
-  bricks: new THREE.Color(0xb86443),
-  gold: new THREE.Color(0xf0b32e),
+  bricks: color(0xb86443),
+  gold: color(0xf0b32e),
 };
 
 interface House extends BuiltHouse {

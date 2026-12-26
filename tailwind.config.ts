@@ -18,6 +18,9 @@ const config: Config = {
         sage: { DEFAULT: color("sage"), soft: color("sage-soft") },
         terracotta: { DEFAULT: color("terracotta"), soft: color("terracotta-soft") },
         brass: { DEFAULT: color("brass"), soft: color("brass-soft") },
+        shade: color("shade"),
+        meadow: color("meadow"),
+        sky: color("sky"),
       },
       fontFamily: {
         // Every system brings its own round letters, so the game ships none.
