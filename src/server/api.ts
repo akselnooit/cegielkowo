@@ -12,8 +12,8 @@ export class Refusal extends Error {
   }
 }
 
-/** Far more than the biggest honest request, a whole village on its way from the old app. */
-const MOST_BYTES = 100_000;
+/** Far more than the biggest honest request. */
+const MOST_BYTES = 20_000;
 
 /**
  * The fields of the body of a request. Reading stops at the limit, whatever the request says about its own

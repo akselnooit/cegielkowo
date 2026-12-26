@@ -15,6 +15,13 @@
       "when": 1798279572160,
       "tag": "0001_look",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798286726709,
+      "tag": "0002_no_move_ins",
+      "breakpoints": true
     }
   ]
 }

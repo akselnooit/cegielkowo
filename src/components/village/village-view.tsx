@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { luggage } from "@/components/door/luggage";
 import { LiveLink } from "@/components/people/live-link";
 import { WalkControls } from "@/components/people/walk-controls";
 import type { Stick } from "@/components/people/walker";
@@ -9,7 +8,6 @@ import { Wardrobe } from "@/components/people/wardrobe";
 import { watchStick } from "@/components/people/watch-stick";
 import { ask } from "@/components/shared/ask";
 import { startGameLoop } from "@/components/shared/game-loop";
-import { leaveTo } from "@/components/shared/leave-to";
 import { useGameSurface } from "@/components/shared/use-game-surface";
 import { useGames, type Player } from "@/components/shared/use-games";
 import { usePresence } from "@/components/shared/use-presence";
@@ -65,11 +63,6 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   const sceneRef = useRef<WorldScene | null>(null);
   const live = useRef({ bricks: 0, asleep: false, touch: null as ((touched: Touched) => void) | null });
   useGameSurface();
-
-  useEffect(() => {
-    // Somebody has come from the old app and has just named the village: now the things can move in.
-    if (luggage()) leaveTo("/move-in");
-  }, []);
 
   const receive = useCallback(
     (next: Home) => {

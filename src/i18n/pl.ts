@@ -54,21 +54,6 @@ export const pl = {
     },
   },
 
-  moveIn: {
-    title: "Przeprowadzka",
-    lead: "Na tym urządzeniu są rzeczy z poprzedniej gry. Zabrać je do Twojej wioski?",
-    levels: { creatures: "Poziom u stworków", snakes: "Poziom u węży", cars: "Najdłuższa jazda" },
-    village: "Zabierz też wspólną wioskę",
-    villageHint: "Dostaniesz jej kopię. Możesz też zacząć od pustej wioski.",
-    villageTaken: "W Twojej wiosce już coś stoi, więc wspólnej wioski nie da się tu postawić.",
-    go: "Zabieram",
-    skip: "Nie, zaczynam od nowa",
-    nothing: "Tu nie ma nic do zabrania.",
-    used: "Rzeczy z tego urządzenia są już zabrane.",
-    failed: "Nie udało się. Spróbuj jeszcze raz.",
-    home: "Do wioski",
-  },
-
   world: {
     firstVillage: "Stworkowo",
     map: "Mapa świata",

@@ -24,7 +24,7 @@ export async function resetWorld(): Promise<void> {
   cookieJar.clear();
   const db = await getDb();
   await db.execute(
-    sql`TRUNCATE TABLE players, sessions, login_requests, villages, sites, trades, moves, move_ins RESTART IDENTITY CASCADE`
+    sql`TRUNCATE TABLE players, sessions, login_requests, villages, sites, trades, moves RESTART IDENTITY CASCADE`
   );
   await seedWorld(db);
 }
