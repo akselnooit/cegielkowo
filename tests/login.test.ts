@@ -93,14 +93,15 @@ describe("signing in with Telegram", () => {
     expect(await (await getDb()).select().from(schema.sessions)).toHaveLength(2);
   });
 
-  it("keeps a device out after a no, and answers only once", async () => {
+  it("keeps a device out after a no, and a second tap changes nothing", async () => {
     const { id } = await knock();
     await presses(5, `no:${id}`);
     await presses(5, `yes:${id}`);
-    expect(calls.filter(({ method }) => method === "editMessageText").map(({ body }) => body.text)).toEqual([
-      pl.bot.refused,
-      pl.bot.expired,
-    ]);
+    const edits = () => calls.filter(({ method }) => method === "editMessageText").map(({ body }) => body.text);
+    expect(edits()).toEqual([pl.bot.refused]);
+    expect(calls.filter(({ method }) => method === "answerCallbackQuery")).toHaveLength(2);
+    await presses(5, "yes:unknown-request-000000");
+    expect(edits()).toEqual([pl.bot.refused, pl.bot.expired]);
     expect(await look()).toBe("refused");
     expect(await look()).toBe("expired");
     expect(await currentPlayer()).toBeNull();

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { json } from "@/server/api";
+import { bodyOf, json } from "@/server/api";
 import { handleUpdate, isBotReady, webhookSecret } from "@/server/auth/telegram";
 
 function isFromTelegram(request: Request): boolean {
@@ -12,7 +12,7 @@ function isFromTelegram(request: Request): boolean {
 export async function POST(request: Request) {
   if (!isBotReady() || !isFromTelegram(request)) return json({}, 404);
   try {
-    await handleUpdate(await request.json());
+    await handleUpdate(await bodyOf(request));
   } catch (error) {
     // Telegram would send the same message again and again; the player simply presses the button once more.
     console.error("[telegram]", error instanceof Error ? error.message : "unknown error");

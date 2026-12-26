@@ -12,6 +12,34 @@ export class Refusal extends Error {
   }
 }
 
+/** Far more than the biggest honest request, a whole village on its way from the old app. */
+const MOST_BYTES = 100_000;
+
+/**
+ * The fields of the body of a request. Reading stops at the limit, whatever the request says about its own
+ * size, and a body that is too big or not readable counts as empty.
+ */
+export async function bodyOf(request: Request): Promise<Record<string, unknown>> {
+  const reader = request.body?.getReader();
+  const decoder = new TextDecoder();
+  let [text, size] = ["", 0];
+  while (reader) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MOST_BYTES) {
+      await reader.cancel();
+      return {};
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  try {
+    return fieldsOf(JSON.parse(text));
+  } catch {
+    return {};
+  }
+}
+
 /** Browsers say where a request comes from; other sites may not act in the name of a player. */
 export function isFromHere(request: Request): boolean {
   const origin = request.headers.get("origin");
@@ -41,7 +69,7 @@ export async function act(
   work: (playerId: number, body: Record<string, unknown>) => Promise<unknown>
 ): Promise<NextResponse> {
   if (!isFromHere(request)) return json({ error: "foreign" }, 403);
-  return answer(async (playerId) => work(playerId, fieldsOf(await request.json().catch(() => null))));
+  return answer(async (playerId) => work(playerId, await bodyOf(request)));
 }
 
 async function settle(work: () => Promise<unknown>): Promise<NextResponse> {

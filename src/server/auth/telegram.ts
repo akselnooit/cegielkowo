@@ -94,13 +94,24 @@ export async function handleUpdate(update: unknown): Promise<void> {
   ]);
 }
 
+/** Requests answered a moment ago. A quick second tap on the same button is not a second answer. */
+const answeredLately = new Set<string>();
+
 async function handlePress({ id, from, data, message }: Record<string, unknown>): Promise<void> {
   const telegramId = fieldsOf(from).id;
   const [, answer, requestId] = /^(yes|no):([\w-]{16,64})$/.exec(String(data)) ?? [];
+  if (requestId && answeredLately.has(requestId)) {
+    await call("answerCallbackQuery", { callback_query_id: id });
+    return;
+  }
   let text = pl.bot.expired;
   if (requestId && typeof telegramId === "number") {
     const taken = await answerRequest(requestId, answer as "yes" | "no", String(telegramId));
-    if (taken) text = answer === "yes" ? pl.bot.confirmed : pl.bot.refused;
+    if (taken) {
+      text = answer === "yes" ? pl.bot.confirmed : pl.bot.refused;
+      if (answeredLately.size > 500) answeredLately.clear();
+      answeredLately.add(requestId);
+    }
   }
   const { message_id: messageId, chat } = fieldsOf(message);
   // The buttons go away with the new text, so nobody can press them twice.

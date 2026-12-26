@@ -75,6 +75,7 @@ describe("the line between players", () => {
     expect((await say("somebody-else", step(1))).status).toBe(410);
     expect((await say(ala.hello.seat, { text: "hello" })).status).toBe(400);
     expect((await say(ala.hello.seat, {})).status).toBe(400);
+    expect((await say(ala.hello.seat, { ...step(1), padding: "x".repeat(200_000) })).status).toBe(400);
     const foreign = request("/api/live", { seat: ala.hello.seat, ...step(1) }, { origin: "https://evil.example" });
     expect((await POST(foreign)).status).toBe(403);
     ala.close();

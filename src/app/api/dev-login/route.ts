@@ -1,5 +1,5 @@
 import { isDevLoginOn } from "@/server/auth/dev-login";
-import { isFromHere, json } from "@/server/api";
+import { bodyOf, isFromHere, json } from "@/server/api";
 import { playerWithTelegram, startSession } from "@/server/auth/session";
 import { getDb } from "@/server/db";
 import { isCount } from "@/lib/values";
@@ -8,7 +8,7 @@ import { isCount } from "@/lib/values";
 export async function POST(request: Request) {
   if (!isDevLoginOn()) return json({}, 404);
   if (!isFromHere(request)) return json({ error: "foreign" }, 403);
-  const { player } = await request.json();
+  const { player } = await bodyOf(request);
   if (!isCount(player, 1, 9)) return json({ error: "invalid" }, 400);
   await startSession(await playerWithTelegram(await getDb(), `test-${player}`));
   return json({});
