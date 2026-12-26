@@ -10,6 +10,8 @@ const STEP_PAUSE = 130;
 const SIGN_OF_LIFE = 8_000;
 /** Others are drawn a little ahead of their last step, but never further than this many seconds. */
 const LONGEST_GUESS = 0.35;
+/** Whoever walks says so all the time. After this many silent seconds the legs stand still as well. */
+const LOST = 1.5;
 
 interface Other extends Person {
   /** Where they are drawn. */
@@ -132,7 +134,8 @@ export class LiveLink {
     const now = performance.now();
     return [...this.others.values()].map((other) => {
       const { step } = other;
-      const ahead = Math.min(LONGEST_GUESS, (now - other.heardAt) / 1000) * step.speed;
+      const silent = (now - other.heardAt) / 1000;
+      const ahead = Math.min(LONGEST_GUESS, silent) * step.speed;
       const goal = { x: step.x + Math.sin(step.heading) * ahead, z: step.z + Math.cos(step.heading) * ahead };
       const far = Math.hypot(goal.x - other.x, goal.z - other.z) > 12;
       const share = far ? 1 : Math.min(1, dt * 8);
@@ -142,7 +145,7 @@ export class LiveLink {
       if (other.act && (other.act.seconds += dt) >= ACT_SECONDS[other.act.id]) other.act = null;
       if (other.emote && (other.emote.seconds += dt) >= EMOTE_SECONDS) other.emote = null;
       const { who, name, look, x, z, heading, act, emote } = other;
-      return { who, name, look, x, z, heading, speed: step.speed, act, emote: emote && EMOTES[emote.index] };
+      return { who, name, look, x, z, heading, speed: silent > LOST ? 0 : step.speed, act, emote: emote && EMOTES[emote.index] };
     });
   }
 }

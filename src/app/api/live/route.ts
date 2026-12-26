@@ -1,7 +1,6 @@
 import { randomLook } from "@/lib/avatar";
 import { parseWord } from "@/lib/live";
-import { fieldsOf } from "@/lib/values";
-import { isFromHere, json } from "@/server/api";
+import { bodyOf, isFromHere, json } from "@/server/api";
 import { currentPlayer } from "@/server/auth/session";
 import { liveWorld } from "@/server/live";
 import { homeOf } from "@/server/villages";
@@ -64,7 +63,7 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   if (!isFromHere(request)) return json({ error: "foreign" }, 403);
-  const body = fieldsOf(await request.json().catch(() => null));
+  const body = await bodyOf(request);
   const word = parseWord(body);
   if (typeof body.seat !== "string" || !word) return json({ error: "invalid" }, 400);
   return liveWorld().hear(body.seat, word) ? json({}) : json({ error: "gone" }, 410);
