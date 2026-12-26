@@ -1,15 +1,16 @@
 /**
- * The styles of the game. A style is only another way to draw the same things: it belongs to a device and
- * never goes to the server, so everybody sees the whole world, others too, in the style of their own.
+ * The styles of the game. A style is only another way to draw the same things: everybody sees the whole
+ * world, others too, in the style of the realm they are in themselves.
  */
+
+import type { RealmId } from "@/lib/realms";
 
 export type ThemeId = "classic" | "doll" | "heroes";
 export const THEMES: readonly ThemeId[] = ["classic", "doll", "heroes"];
+/** How each realm looks to those who are in it. */
+export const THEME_OF: Record<RealmId, ThemeId> = { home: "classic", arena: "heroes", palace: "doll" };
 
-/** Where a device remembers its style. */
-export const THEME_KEY = "cegielkowo_theme";
-
-/** The style that was stored, or the usual one when there is none. */
+/** The style a page came with, or the usual one when there is none. */
 export function parseTheme(value: unknown): ThemeId {
   return THEMES.find((theme) => theme === value) ?? "classic";
 }

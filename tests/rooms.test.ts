@@ -20,6 +20,9 @@ const visitor = (village: number) => ({
   name: `Wioska ${village}`,
   look: randomLook(village),
   worn: FIRST_WORN,
+  slot: 0,
+  realm: "arena" as const,
+  barracks: 2,
 });
 const snake = (x: number): SnakeSight => ({ course: 7, x, z: 0, heading: 1, speed: 6, points: 9 });
 const car: CarSight = { course: 3, at: 42.5, x: 1, speed: 20, slide: 0.5, pull: 0, state: "rolling", car: 2 };
@@ -144,7 +147,7 @@ describe("who plays right now", () => {
   it("lists every player once, with what they do", () => {
     const rooms = new GameRooms();
     const world = new LiveWorld(Date.now, () => rooms.players());
-    const plain = (id: number) => ({ village: id, name: `Wioska ${id}`, look: randomLook(id) });
+    const plain = (id: number) => ({ ...visitor(id), realm: "home" as const });
     const walking = world.join(1, plain(1), () => {})!;
     world.join(1, plain(1), () => {});
     world.join(2, plain(2), () => {});

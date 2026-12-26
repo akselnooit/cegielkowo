@@ -1,4 +1,5 @@
-import { ACT_SECONDS, EMOTES, canWalkDuring, type ActId } from "@/lib/avatar-moves";
+import type { Tool } from "@/components/people/avatar-model";
+import { ACT_SECONDS, EMOTES, canWalkDuring, type MoveId } from "@/lib/avatar-moves";
 import type { Look } from "@/lib/avatar";
 import type { Step } from "@/lib/live";
 import { WALK_SPEED, turnBetween, walked, type Obstacle } from "@/lib/walking";
@@ -22,7 +23,10 @@ export class Walker {
   /** Where the camera looks; it follows the figure by itself. */
   turn: number;
   stick: Stick | null = null;
-  private act: { id: ActId; seconds: number } | null = null;
+  /** What somebody of a realm holds in the hand, and the life of a hero. */
+  tool: Tool | null = null;
+  life: number | null = null;
+  private act: { id: MoveId; seconds: number } | null = null;
   private emote: { index: number; seconds: number } | null = null;
 
   constructor(
@@ -35,7 +39,12 @@ export class Walker {
     this.heading = this.turn = heading;
   }
 
-  start(id: ActId): void {
+  /** Puts the figure somewhere else at once. */
+  jump({ x, z, heading }: Pick<Step, "x" | "z" | "heading">): void {
+    Object.assign(this, { x, z, heading, turn: heading, speed: 0 });
+  }
+
+  start(id: MoveId): void {
     this.act = { id, seconds: 0 };
     if (!canWalkDuring(id)) this.speed = 0;
   }
@@ -70,7 +79,7 @@ export class Walker {
   }
 
   get figure(): Figure {
-    const { name, look, act, step } = this;
-    return { who: 0, name, look, ...step, act, emote: this.emote && EMOTES[this.emote.index] };
+    const { name, look, act, step, tool, life } = this;
+    return { who: 0, name, look, ...step, act, emote: this.emote && EMOTES[this.emote.index], tool, life };
   }
 }

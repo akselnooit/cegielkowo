@@ -1,13 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { pl } from "@/i18n/pl";
-import { THEMES, THEME_KEY } from "@/lib/themes";
+import { THEME_OF } from "@/lib/themes";
+import { currentPlayer } from "@/server/auth/session";
+import { realmOf } from "@/server/villages";
 import "./globals.css";
-
-/**
- * Puts the style of this device on the page before anything is painted. The server does not know it and
- * is not told.
- */
-const DRESS = `try{var t=JSON.parse(localStorage.getItem(${JSON.stringify(THEME_KEY)}));${JSON.stringify(THEMES.slice(1))}.includes(t)&&(document.documentElement.dataset.theme=t)}catch(e){}`;
 
 export const metadata: Metadata = {
   title: pl.title,
@@ -25,12 +21,12 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+/** Every page comes in the style of the realm the player is in. */
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const playerId = await currentPlayer();
+  const theme = playerId === null ? "classic" : THEME_OF[await realmOf(playerId)];
   return (
-    <html lang="pl" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: DRESS }} />
-      </head>
+    <html lang="pl" data-theme={theme === "classic" ? undefined : theme}>
       <body>{children}</body>
     </html>
   );

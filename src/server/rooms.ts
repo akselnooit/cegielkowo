@@ -1,6 +1,6 @@
 import { MOST_TOGETHER, parseSight, type Companion, type Sight, type TogetherGame, type TogetherMessage } from "@/lib/together";
 import type { Worn } from "@/lib/skins";
-import { Seats, type Seat, type Visitor } from "@/server/seats";
+import { Seats, shownOf, type Seat, type Visitor } from "@/server/seats";
 
 /** What everybody shows goes out together this often. Each group is small, so it can be quicker than the world. */
 const SIGHT_PAUSE = 60;
@@ -78,7 +78,7 @@ export class GameRooms {
   }
 
   private companionOf({ who, place, visitor, worn, sight }: Chair): Companion {
-    return { who, place, ...visitor, worn, sight };
+    return { who, place, ...shownOf(visitor), worn, sight };
   }
 
   private sitDown(chair: Chair, room: Room): void {

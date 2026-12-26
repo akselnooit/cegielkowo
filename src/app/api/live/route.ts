@@ -12,8 +12,7 @@ export async function GET(request: Request) {
   const playerId = await currentPlayer();
   const visitor = playerId === null ? null : await visitorOf(playerId);
   if (playerId === null || !visitor) return json({ error: "signed-out" }, 401);
-  const { village, name, look } = visitor;
-  return eventStream<LiveMessage>(request, (send) => liveWorld().join(playerId, { village, name, look }, send));
+  return eventStream<LiveMessage>(request, (send) => liveWorld().join(playerId, visitor, send));
 }
 
 /**

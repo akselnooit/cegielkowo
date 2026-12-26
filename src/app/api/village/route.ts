@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { parseLook } from "@/lib/avatar";
 import { isInviteCode } from "@/lib/friends";
+import { isRealm } from "@/lib/realms";
 import { isBuildingId, isPlot } from "@/lib/village";
 import { problemWith, tidyName } from "@/lib/village-name";
 import { isCount } from "@/lib/values";
@@ -13,6 +14,7 @@ import {
   homeOf,
   layBricks,
   markPlaying,
+  moveToRealm,
   openGifts,
   renameVillage,
   saveLook,
@@ -26,7 +28,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  return act(request, async (playerId, { action, name: raw, look: dressed, plot, building, bricks }) => {
+  return act(request, async (playerId, { action, name: raw, look: dressed, plot, building, bricks, realm }) => {
     if (action === "found" || action === "rename") {
       const name = tidyName(typeof raw === "string" ? raw : "");
       const problem = problemWith(name);
@@ -48,6 +50,11 @@ export async function POST(request: Request) {
     }
     if (action === "playing") return { home: await markPlaying(playerId) };
     if (action === "unwrap") return openGifts(playerId);
+    if (action === "move" && isRealm(realm)) {
+      const change = await moveToRealm(playerId, realm);
+      if (change?.home.realm !== realm) throw new Refusal(409, "no-gate");
+      return change;
+    }
 
     if (!isPlot(plot)) throw new Refusal(400, "invalid");
     const change =

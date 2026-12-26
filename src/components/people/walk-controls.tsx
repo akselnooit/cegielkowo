@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ChevronsUp, Pointer, Shirt, SmilePlus, X } from "lucide-react";
 import type { Stick } from "@/components/people/walker";
+import { JumpButton } from "@/components/people/travel";
 import { DanceIcon, FlipIcon, JacksIcon, JumpIcon, WaveIcon } from "@/components/shared/game-icons";
 import type { Icon } from "@/components/shared/game-ui";
 import { pl } from "@/i18n/pl";
@@ -37,7 +38,9 @@ export function WalkControls({
   onAct,
   onEmote,
   onDress,
+  onJump,
   onLeave,
+  attacks,
 }: {
   /** The village one is in, or null on the road. */
   place: string | null;
@@ -46,11 +49,16 @@ export function WalkControls({
   onAct: (act: ActId) => void;
   onEmote: (emote: number) => void;
   onDress: () => void;
+  /** Opens the list of villages to jump to. */
+  onJump: () => void;
   onLeave: () => void;
+  /** Heroes have these instead of the buttons for greeting. */
+  attacks?: React.ReactNode;
 }) {
   const text = pl.walk;
   const [choosing, setChoosing] = useState(false);
   const [hinting, setHinting] = useState(true);
+  const isHero = attacks !== undefined;
 
   useEffect(() => {
     const pressed = new Set<string>();
@@ -69,6 +77,8 @@ export function WalkControls({
       if (event.code in WAYS) {
         pressed.add(event.code);
         push();
+      } else if (isHero) {
+        return;
       } else if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
         onAct("jump");
       } else if (digit && ACTS[Number(digit[1]) - 1]) {
@@ -99,12 +109,12 @@ export function WalkControls({
       window.removeEventListener("blur", forget);
       window.removeEventListener("pointerdown", learn);
     };
-  }, [onStick, onAct]);
+  }, [onStick, onAct, isHero]);
 
   return (
     <div className="absolute inset-0 z-10 pointer-events-none">
       <header className="absolute inset-x-0 top-0 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] flex items-start justify-between gap-2">
-        <button type="button" aria-label={text.above} title={text.above} onClick={onLeave} className={`${round} ${plain}`}>
+        <button type="button" aria-label={text.above} title={text.above} onClick={onLeave} className={`shrink-0 ${round} ${plain}`}>
           <ChevronsUp className="w-9 h-9" />
         </button>
         {place && (
@@ -115,9 +125,12 @@ export function WalkControls({
             <span className="truncate">{place}</span>
           </p>
         )}
-        <button type="button" aria-label={text.dress} title={text.dress} onClick={onDress} className={`${round} ${plain}`}>
-          <Shirt className="w-8 h-8" />
-        </button>
+        <span className="shrink-0 flex gap-2">
+          <JumpButton className={`${round} ${plain}`} onOpen={onJump} />
+          <button type="button" aria-label={text.dress} title={text.dress} onClick={onDress} className={`${round} ${plain}`}>
+            <Shirt className="w-8 h-8" />
+          </button>
+        </span>
       </header>
 
       {hinting && (
@@ -149,7 +162,8 @@ export function WalkControls({
             ))}
           </ul>
         )}
-        <div className="grid grid-cols-2 gap-2">
+        {attacks}
+        <div className={isHero ? "hidden" : "grid grid-cols-2 gap-2"}>
           {ACTS.map((act) => {
             const Picture = ACT_ICONS[act];
             return (

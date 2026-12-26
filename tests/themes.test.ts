@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ACTS, ACT_SECONDS, poseAt } from "@/lib/avatar-moves";
 import { ALL_CHOICES } from "@/lib/avatar";
 import { KINDS } from "@/lib/pet-care";
-import { THEMES, THEME_KEY, dyed, parseTheme, repainted, type ThemeId } from "@/lib/themes";
+import { THEMES, THEME_OF, dyed, parseTheme, repainted, type ThemeId } from "@/lib/themes";
 import { BUILDING_IDS, HIGHEST_FLOOR, PLOT_GAP } from "@/lib/village";
 
 const OTHERS = THEMES.filter((theme) => theme !== "classic");
@@ -18,11 +18,13 @@ afterEach(() => {
   vi.resetModules();
 });
 
-/** Loads the drawing code on a device that has chosen a style. */
+/** A page that came in a style. */
+const page = (theme: ThemeId) => ({ documentElement: { dataset: theme === "classic" ? {} : { theme } } });
+
+/** Loads the drawing code on a page in a style. */
 async function dressed(theme: ThemeId) {
   vi.resetModules();
-  const stored = JSON.stringify(theme);
-  vi.stubGlobal("window", { localStorage: { getItem: (key: string) => (key === THEME_KEY ? stored : null) } });
+  vi.stubGlobal("document", page(theme));
   const [{ THEME }, { createBuilding }, { Part }, { MOST_PARTS }, { AvatarModel }, { CreatureBatch }, { PetKit, PetModel }, shapes] =
     await Promise.all([
       import("@/components/theme/theme"),
@@ -39,7 +41,8 @@ async function dressed(theme: ThemeId) {
 }
 
 describe("the colours of a style", () => {
-  it("are the usual ones for a device that has not chosen anything", () => {
+  it("are the usual ones for everybody who is at home", () => {
+    expect(THEME_OF.home).toBe("classic");
     for (const value of [null, undefined, 3, "barbie", {}, "classic"]) expect(parseTheme(value)).toBe("classic");
     for (const theme of THEMES) expect(parseTheme(theme)).toBe(theme);
     for (const hex of [...CREATURES, 0xa9c88b, 0xfff1d6]) {
@@ -105,16 +108,15 @@ describe("the colours of a style", () => {
   });
 });
 
-describe("a style", () => {
-  it("is known only to the device: nothing on the server or on the way there has heard of it", () => {
-    const folders = ["src/server", "src/app/api", "src/lib"];
-    const files = folders.flatMap((folder) =>
-      fs.readdirSync(path.resolve(folder), { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts")).map((file) => path.join(folder, file))
-    );
-    expect(files.length).toBeGreaterThan(40);
-    for (const file of files) {
-      if (path.basename(file) === "themes.ts") continue;
-      expect(fs.readFileSync(path.resolve(file), "utf8"), file).not.toMatch(/theme/i);
+describe("the way to another style", () => {
+  it("leads only through the gate of a realm: no button for it stands on the map or among the games", () => {
+    const files = fs
+      .readdirSync(path.resolve("src"), { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file));
+    const moving = files.filter((file) => /action: "move"|<RealmPanel/.test(fs.readFileSync(path.resolve("src", file), "utf8")));
+    expect(moving.map((file) => path.basename(file))).toEqual(["village-view.tsx"]);
+    for (const file of ["components/village/sky-controls.tsx", "app/games/page.tsx", "components/people/walk-controls.tsx"]) {
+      expect(fs.readFileSync(path.resolve("src", file), "utf8"), file).not.toMatch(/realm|theme/i);
     }
   });
 });
@@ -127,7 +129,7 @@ describe("colours that say what to do", () => {
   it("differ so much that a child sees it at once, in every style", async () => {
     for (const theme of THEMES) {
       vi.resetModules();
-      vi.stubGlobal("window", { localStorage: { getItem: () => JSON.stringify(theme) } });
+      vi.stubGlobal("document", page(theme));
       const { LUMPS, NOTE, BOARD } = await import("@/components/theme/signs");
       const [clay, gold, stone, note, board] = [LUMPS.clay, LUMPS.gold, LUMPS.stone, NOTE, BOARD].map((hue) => hue.getHex());
       // Stones must not be pressed, everything else must.

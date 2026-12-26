@@ -3,6 +3,7 @@ import { and, asc, count, eq, inArray, isNull, lt, max, ne, or, sql } from "driz
 import { parseLook, randomLook, type Look } from "@/lib/avatar";
 import { MOST_FRIENDS, giftsWorth } from "@/lib/friends";
 import { ownsLook, parseCloset, type Worn } from "@/lib/skins";
+import { gateFloor, mayEnter, parseRealm, type RealmId } from "@/lib/realms";
 import { emptied, inStore, settled, type TradeBook } from "@/lib/trade";
 import {
   canChoose,
@@ -20,6 +21,7 @@ import { nameKey } from "@/lib/village-name";
 import type { Home, Neighbour } from "@/lib/world-view";
 import { stepsBetween } from "@/lib/world";
 import { getDb, schema, type Executor } from "@/server/db";
+import type { Visitor } from "@/server/seats";
 
 const { players, villages, sites, trades } = schema;
 
@@ -94,7 +96,7 @@ export function marketFloor(village: Village): number {
 }
 
 /** What the home of a player needs to know about the player. */
-type Owner = Pick<Home, "wallet" | "look" | "gifts">;
+type Owner = Pick<Home, "wallet" | "look" | "gifts" | "realm">;
 
 /** A village with everything on it and its book kept up to now. */
 async function readHome(db: Executor, row: VillageRow, owner: Owner, now: Date): Promise<Home> {
@@ -115,11 +117,11 @@ async function readHome(db: Executor, row: VillageRow, owner: Owner, now: Date):
 
 async function ownerOf(db: Executor, playerId: number, lock = false): Promise<Owner> {
   const query = db
-    .select({ gold: players.gold, bricks: players.bricks, look: players.look, gifts: players.gifts })
+    .select({ gold: players.gold, bricks: players.bricks, look: players.look, gifts: players.gifts, realm: players.realm })
     .from(players)
     .where(eq(players.id, playerId));
-  const [{ look, gifts, ...wallet }] = lock ? await query.for("update") : await query;
-  return { wallet, look: parseLook(look), gifts };
+  const [{ look, gifts, realm, ...wallet }] = lock ? await query.for("update") : await query;
+  return { wallet, look: parseLook(look), gifts, realm: parseRealm(realm) };
 }
 
 /** The village of a player as it is now, or null when it has not been founded yet. */
@@ -129,19 +131,36 @@ export async function homeOf(playerId: number, now = new Date()): Promise<Home |
   return row && readHome(db, row, await ownerOf(db, playerId), now);
 }
 
-/** What others see of a player, or null when there is no village yet. */
-export async function visitorOf(
-  playerId: number
-): Promise<{ village: number; name: string; look: Look; worn: Worn } | null> {
+/** Somebody who comes into the world or a game, or null when there is no village yet. */
+export async function visitorOf(playerId: number): Promise<(Visitor & { worn: Worn }) | null> {
   const db = await getDb();
   const [row] = await db
-    .select({ village: villages.id, name: villages.name, look: players.look, closet: players.closet })
+    .select({ village: villages.id, name: villages.name, slot: villages.slot, look: players.look, closet: players.closet, realm: players.realm })
     .from(villages)
     .innerJoin(players, eq(players.id, villages.ownerId))
     .where(eq(villages.ownerId, playerId));
   if (!row) return null;
-  const { village, name, look, closet } = row;
-  return { village, name, look: parseLook(look) ?? randomLook(village), worn: parseCloset(closet).worn };
+  const { village, name, slot, look, closet } = row;
+  const realm = parseRealm(row.realm);
+  // Only heroes need to know how good their barracks are.
+  const barracks = realm === "arena" ? gateFloor(await readSites(db, village, new Date()), "arena") : 0;
+  return { village, name, slot, look: parseLook(look) ?? randomLook(village), worn: parseCloset(closet).worn, realm, barracks };
+}
+
+/** The realm of a player, for the style of a page. */
+export async function realmOf(playerId: number): Promise<RealmId> {
+  const db = await getDb();
+  const [row] = await db.select({ realm: players.realm }).from(players).where(eq(players.id, playerId));
+  return parseRealm(row?.realm);
+}
+
+/** Moves a player to another realm. Nothing changes when the building that opens it is missing. */
+export function moveToRealm(playerId: number, realm: RealmId, now = new Date()) {
+  return changeHome(playerId, now, async (tx, { village }) => {
+    if (!mayEnter(village, realm)) return 0;
+    await tx.update(players).set({ realm }).where(eq(players.id, playerId));
+    return 0;
+  });
 }
 
 function saveBook(tx: Executor, villageId: number, book: TradeBook) {

@@ -4,8 +4,10 @@ import { CarFront, Eye, Footprints, Gift, PawPrint, Users, Worm } from "lucide-r
 import { Face } from "@/components/people/face";
 import type { Icon } from "@/components/shared/game-ui";
 import { Sheet } from "@/components/shared/sheet";
+import { RealmSign } from "@/components/realm/realm-panel";
 import { pl } from "@/i18n/pl";
 import type { Present } from "@/lib/live";
+import type { RealmId } from "@/lib/realms";
 
 const DOING: Record<Present["doing"], Icon> = {
   walking: Footprints,
@@ -25,20 +27,22 @@ export interface Playing {
 interface ListParts extends Playing {
   /** The number of the village of the player. */
   own: number;
+  /** The realm of the player. Whoever is there as well has a sign for it. */
+  realm: RealmId;
   onShow: (person: Present) => void;
   onInvite: () => void;
 }
 
-function People({ here, own, onShow }: Omit<ListParts, "count" | "onInvite">) {
+function People({ here, own, realm, onShow }: Omit<ListParts, "count" | "onInvite">) {
   const text = pl.playing;
   // The player comes first, and then those whom one can meet on foot.
-  const rank = ({ village, doing }: Present) => (village === own ? 0 : doing === "walking" ? 1 : 2);
+  const rank = ({ village, doing, kin }: Present) => (village === own ? 0 : (doing === "walking" ? 1 : 2) + (kin ? 0 : 2));
   return (
     <ul className="space-y-2">
       {[...here]
         .sort((a, b) => rank(a) - rank(b))
         .map((person) => {
-          const { village, name, look, doing } = person;
+          const { village, name, look, doing, kin } = person;
           const Doing = DOING[doing];
           return (
             <li key={village}>
@@ -52,6 +56,7 @@ function People({ here, own, onShow }: Omit<ListParts, "count" | "onInvite">) {
               >
                 <Face look={look} className="w-12 h-12 lg:w-9 lg:h-9 shrink-0" />
                 <span className="flex-1 min-w-0 truncate text-lg lg:text-base font-semibold">{name}</span>
+                {kin && <RealmSign realm={realm} className="w-6 h-6 lg:w-5 lg:h-5 shrink-0 text-brass" />}
                 <Doing className={`w-7 h-7 lg:w-5 lg:h-5 shrink-0 ${doing === "walking" ? "text-sage" : "text-ink-subtle"}`} />
               </button>
             </li>

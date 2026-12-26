@@ -3,7 +3,8 @@ import { randomLook } from "@/lib/avatar";
 import { parseWord, type LiveMessage, type Step } from "@/lib/live";
 import { LiveWorld } from "@/server/live";
 
-const visitor = (village: number) => ({ village, name: `Wioska ${village}`, look: randomLook(village) });
+const shown = (village: number) => ({ village, name: `Wioska ${village}`, look: randomLook(village) });
+const visitor = (village: number) => ({ ...shown(village), slot: 0, realm: "home" as const, barracks: 0 });
 const at = (x: number, z = 0): Step => ({ x, z, heading: 0, speed: 1 });
 
 beforeEach(() => void vi.useFakeTimers());
@@ -37,7 +38,7 @@ describe("meeting in the world", () => {
     ola.take();
 
     ala.say({ step: at(3) });
-    expect(ola.take()).toEqual([{ type: "joined", person: { who: ala.who, ...visitor(1), step: at(3) } }]);
+    expect(ola.take()).toEqual([{ type: "joined", person: { who: ala.who, ...shown(1), step: at(3) } }]);
     expect(ala.take()).toEqual([]);
     expect(device(world, 3).hello.people.map(({ who }) => who)).toEqual([ala.who]);
 

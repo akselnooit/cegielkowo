@@ -29,6 +29,13 @@
       "when": 1798292399140,
       "tag": "0003_closet_and_friends",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798309761986,
+      "tag": "0004_realms_and_points",
+      "breakpoints": true
     }
   ]
 }

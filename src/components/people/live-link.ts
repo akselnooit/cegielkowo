@@ -1,8 +1,12 @@
+import type { Tool } from "@/components/people/avatar-model";
 import type { Figure } from "@/components/people/people";
 import { EMOTE_SECONDS } from "@/components/people/walker";
 import { LiveLine } from "@/components/shared/live-line";
-import { ACT_SECONDS, EMOTES, type ActId } from "@/lib/avatar-moves";
+import { ACT_SECONDS, EMOTES, type ActId, type MoveId } from "@/lib/avatar-moves";
+import type { DanceId } from "@/lib/ball";
+import { HEALTHY, lifeNow, type AttackId, type Health } from "@/lib/duel";
 import type { LiveMessage, LiveWord, Person, Present, Step } from "@/lib/live";
+import type { RealmId } from "@/lib/realms";
 import { turnBetween } from "@/lib/walking";
 
 /** At most this often a device tells where its figure is, in milliseconds. */
@@ -14,25 +18,40 @@ const LONGEST_GUESS = 0.35;
 /** Whoever walks says so all the time. After this many silent seconds the legs stand still as well. */
 const LOST = 1.5;
 
+/** What everybody of a realm holds in the hand. */
+export const TOOLS: Record<RealmId, Tool | null> = { home: null, arena: "sword", palace: "wand" };
+
 interface Other extends Person {
   /** Where they are drawn. */
   x: number;
   z: number;
   heading: number;
   heardAt: number;
-  act: { id: ActId; seconds: number } | null;
+  act: { id: MoveId; seconds: number } | null;
   emote: { index: number; seconds: number } | null;
 }
+
+/** What happens to somebody in a realm and is more than a picture of the world. */
+export type LiveEvent = Extract<LiveMessage, { type: "hello" | "attack" | "won" | "ball" | "act" }>;
+
+/** The life of somebody a while after they told about it. */
+const lifeOf = ({ life, since }: Health, heardAt: number, now: number) => lifeNow({ life, since: since + now - heardAt });
 
 /** The line to everybody else who is in the world right now. */
 export class LiveLink extends LiveLine<LiveMessage> {
   private readonly others = new Map<number, Other>();
+  /** How everybody else is, as far as heroes hear about it. */
+  private readonly healths = new Map<number, { health: Health; heardAt: number }>();
   private told: Step | null = null;
   private toldAt = 0;
   private talking = false;
   private onList: ((here: Present[], count: number) => void) | null = null;
+  private readonly followers = new Set<(event: LiveEvent) => void>();
+  /** The number of the player during this visit, and how the player is. */
+  me = 0;
+  private own: { health: Health; at: number } = { health: HEALTHY, at: 0 };
 
-  constructor() {
+  constructor(private readonly realm: RealmId) {
     super("/api/live");
   }
 
@@ -41,9 +60,16 @@ export class LiveLink extends LiveLine<LiveMessage> {
     this.onList = onList;
   }
 
+  /** Tells what happens in the realm of the player, until the returned function is called. */
+  follow(onEvent: (event: LiveEvent) => void): () => void {
+    this.followers.add(onEvent);
+    return () => void this.followers.delete(onEvent);
+  }
+
   protected forget(): void {
     this.told = null;
     this.others.clear();
+    this.healths.clear();
   }
 
   protected hear(message: LiveMessage): void {
@@ -51,7 +77,9 @@ export class LiveLink extends LiveLine<LiveMessage> {
       this.onList?.(message.here, message.count);
     } else if (message.type === "hello") {
       this.sitDown(message.seat);
+      this.me = message.you;
       for (const person of message.people) this.welcome(person);
+      this.pass(message);
     } else if (message.type === "joined") {
       this.welcome(message.person);
     } else if (message.type === "left") {
@@ -61,17 +89,45 @@ export class LiveLink extends LiveLine<LiveMessage> {
         const other = this.others.get(who);
         if (other) Object.assign(other, { step, heardAt: performance.now() });
       }
-    } else {
+    } else if (message.type === "emote") {
       const other = this.others.get(message.who);
-      if (!other) return;
-      if (message.type === "act") other.act = { id: message.act, seconds: 0 };
-      else other.emote = { index: message.emote, seconds: 0 };
+      if (other) other.emote = { index: message.emote, seconds: 0 };
+    } else {
+      if (message.type === "act" || message.type === "attack") {
+        const other = this.others.get(message.who);
+        if (other) other.act = { id: message.type === "act" ? message.act : message.attack, seconds: 0 };
+      }
+      if (message.type === "attack") {
+        const now = performance.now();
+        for (const { who, life } of message.hits) {
+          const hurt = { health: { life, since: 0 }, heardAt: now };
+          if (who === this.me) this.own = { health: hurt.health, at: now };
+          else this.healths.set(who, hurt);
+        }
+      }
+      this.pass(message);
     }
+  }
+
+  private pass(event: LiveEvent): void {
+    for (const follower of this.followers) follower(event);
+  }
+
+  /** The life of the player now, or null for somebody who is no hero. */
+  get life(): number | null {
+    return this.realm === "arena" ? lifeOf(this.own.health, this.own.at, performance.now()) : null;
+  }
+
+  /** Name and clothes of somebody on foot. */
+  personOf(who: number): Pick<Person, "name" | "look"> | null {
+    return this.others.get(who) ?? null;
   }
 
   private welcome(person: Person): void {
     const { x, z, heading } = person.step;
-    this.others.set(person.who, { ...person, x, z, heading, heardAt: performance.now(), act: null, emote: null });
+    const now = performance.now();
+    this.others.set(person.who, { ...person, x, z, heading, heardAt: now, act: null, emote: null });
+    if (person.health) this.healths.set(person.who, { health: person.health, heardAt: now });
   }
 
   private tell(word: LiveWord): Promise<void> {
@@ -97,8 +153,16 @@ export class LiveLink extends LiveLine<LiveMessage> {
     });
   }
 
-  act(act: ActId): void {
+  act(act: ActId | DanceId): void {
     void this.tell({ act });
+  }
+
+  attack(attack: AttackId): void {
+    void this.tell({ attack });
+  }
+
+  endBall(): void {
+    void this.tell({ endBall: true });
   }
 
   emote(emote: number): void {
@@ -126,8 +190,12 @@ export class LiveLink extends LiveLine<LiveMessage> {
       other.heading += turnBetween(other.heading, step.heading) * share;
       if (other.act && (other.act.seconds += dt) >= ACT_SECONDS[other.act.id]) other.act = null;
       if (other.emote && (other.emote.seconds += dt) >= EMOTE_SECONDS) other.emote = null;
-      const { who, name, look, x, z, heading, act, emote } = other;
-      return { who, name, look, x, z, heading, speed: silent > LOST ? 0 : step.speed, act, emote: emote && EMOTES[emote.index] };
+      const { who, name, look, x, z, heading, act, emote, kin = false } = other;
+      const speed = silent > LOST ? 0 : step.speed;
+      const known = this.healths.get(who);
+      const life = this.realm === "arena" && known ? lifeOf(known.health, known.heardAt, now) : null;
+      const tool = kin ? TOOLS[this.realm] : null;
+      return { who, name, look, x, z, heading, speed, act, emote: emote && EMOTES[emote.index], kin, tool, life };
     });
   }
 }

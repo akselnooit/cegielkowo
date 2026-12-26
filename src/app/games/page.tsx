@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { CarFront, House, PawPrint, Users, Worm } from "lucide-react";
-import { ThemeDoor } from "@/components/theme/theme-door";
 import { pl } from "@/i18n/pl";
 import { requireVillager } from "@/server/auth/session";
 
@@ -31,10 +30,6 @@ export default async function GamesPage() {
             <span className="px-2 text-center text-base">{title}</span>
           </Link>
         ))}
-        <ThemeDoor
-          className="col-span-2 h-16 rounded-3xl bg-paper-elevated border border-line text-brass inline-flex items-center justify-center hover:border-line-strong transition-colors"
-          iconClass="w-9 h-9"
-        />
       </div>
     </main>
   );

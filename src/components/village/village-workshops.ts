@@ -31,7 +31,7 @@ function fence(group: THREE.Object3D, hue: Hue): void {
 export const WORKSHOPS: Record<
   Exclude<
     BuildingId,
-    "castle" | "cottage" | "cabin" | "mill" | "farm" | "market" | "fountain" | "tower" | "playground"
+    "castle" | "cottage" | "cabin" | "mill" | "farm" | "market" | "fountain" | "tower" | "playground" | "palace" | "barracks"
   >,
   Builder
 > = {

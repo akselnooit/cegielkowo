@@ -1,11 +1,25 @@
 import crypto from "node:crypto";
 import type { Look } from "@/lib/avatar";
+import type { RealmId } from "@/lib/realms";
 
 /** Everything others learn about a player. */
-export interface Visitor {
+export interface Shown {
   village: number;
   name: string;
   look: Look;
+}
+
+/** What the server knows about a player who is there. */
+export interface Visitor extends Shown {
+  /** The place of the village in the world. */
+  slot: number;
+  realm: RealmId;
+  /** The finished steps of the barracks of a hero. */
+  barracks: number;
+}
+
+export function shownOf({ village, name, look }: Visitor): Shown {
+  return { village, name, look };
 }
 
 /** A device that listens. */

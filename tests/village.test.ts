@@ -41,6 +41,10 @@ describe("the building plan of a village", () => {
     expect(rounds).toBeGreaterThan(1200);
     expect(BUILDING_IDS.length).toBeGreaterThan(20);
     expect(BUILDING_IDS.length).toBeLessThan(PLOT_COUNT / 3);
+    // Building the 22 kinds that open nothing took 1365 rounds before the palace and the barracks came.
+    const gates = (fullPrice("palace") + fullPrice("barracks")) / ROUND_BRICKS;
+    expect(rounds - gates).toBeCloseTo(1365, 0);
+    expect(gates).toBe(300);
   });
 
   it("goes up step by step and stops when a building is finished", () => {
@@ -71,8 +75,10 @@ describe("the building plan of a village", () => {
     expect(freePlot(Array.from({ length: PLOT_COUNT }, (_, plot) => site(plot, "trees", 0)))).toBeNull();
   });
 
-  it("allows one brickworks, one mine and one market, and any number of everything else", () => {
-    const village = [site(3, "brickworks", 10), site(4, "garden", 5), site(6, "market", 0)];
+  it("allows one brickworks, one mine, one market and one gate of each realm, and any number of everything else", () => {
+    const village = [site(3, "brickworks", 10), site(4, "garden", 5), site(6, "market", 0), site(7, "palace", 0)];
+    expect(canChoose(village, "palace", 5)).toBe(false);
+    expect(canChoose(village, "barracks", 5)).toBe(true);
     expect(canChoose(village, "brickworks", 5)).toBe(false);
     expect(canChoose(village, "brickworks", 3)).toBe(true);
     expect(canChoose(village, "market", 5)).toBe(false);

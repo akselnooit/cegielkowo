@@ -5,7 +5,7 @@ village and trade with the villages of others.
 
 - **Games:** creatures on three lanes, hungry snakes, cars shot from a slingshot, and dogs and cats to look
   after. Every round pays bricks, a lost one too. Nobody ever dies, and the pet game cannot be lost.
-- **Village:** 81 plots and 22 kinds of buildings. The brickworks and the mine fill up by themselves, day and
+- **Village:** 81 plots and 24 kinds of buildings. The brickworks and the mine fill up by themselves, day and
   night. Inside the brickworks waits one more game.
 - **World:** every player has one village. Zoom out far enough and the villages of all others appear around it.
 - **Trade:** two villages with a market can trade. Wagons pulled by creatures drive between them and bring
@@ -15,15 +15,22 @@ village and trade with the villages of others.
   nobody can eat, push or beat anybody else.
 - **Looks:** gold buys other snakes, cars, uniforms and hats. They change how things look and never how well one
   plays.
-- **Styles:** besides the usual one there is a pink world of dolls and a land of heroes with armour and crystals. A
-  style changes every colour, building, creature and game, but only on the device that chose it: the server is not
-  told, so nobody can see which style somebody else has.
+- **Realms:** two buildings open another world, and nothing in the game says so before they stand. Barracks lead to
+  the land of heroes, a palace to the world of the princesses. Every realm has a style of its own for every colour,
+  building, creature and game. Nobody outside of a realm can see who is in it.
+- **Heroes** fight for points and have a board that keeps them for good. Every step of the barracks brings one more
+  attack; the life is the same for everybody. They can attack everybody on foot, but whoever is no hero never
+  notices: there a hero just waves, jumps or dances. Whoever is beaten walks on as a ghost for a moment, only heroes
+  see that, and nobody loses anything.
+- **Princesses** follow an arrow to each other. When two of them meet, a ball begins: music, a floor that lights up and
+  six dances. Everybody dances for themselves, and others can join in.
 - **Who plays:** beside the map is a list of everybody who plays right now. A touch shows where they are.
 - **Friends:** a link or a QR code invites a friend. When the friend founds a village, a gift with gold and bricks
   waits for whoever sent the link. The game counts friends, but it does not write down who they are.
 - **On foot:** every player has a figure to dress up and can walk through the own village and those of others.
-  Whoever is there at the same time can meet: wave, jump, do jumping jacks and somersaults, and send each other
-  pictures. There is no text chat.
+  It starts at home and has to walk to the others, or jump there once in thirty seconds. Whoever is there at the
+  same time can meet: wave, jump, do jumping jacks and somersaults, and send each other pictures. There is no text
+  chat.
 - **Signing in:** with Telegram. The game keeps only the number of the account, no name and no picture.
 
 The players cannot read yet, so everything is a picture or a number. The words that are there are Polish and
@@ -60,6 +67,8 @@ npm test
 - **Side by side, not one game.** Everybody plays by their own rules on their own device, and only a few numbers go
   to the others: the head of a snake, the place of a car, the lane of a squad. The rest is worked out again there,
   so a slow line never holds up a game.
+- **The server decides who is where and who was hit.** It follows every figure and does not believe anybody who is
+  suddenly somewhere else, it counts life and points itself, and it tells everybody only what is meant for their realm.
 - **One plan, three styles.** Buildings, cars and landscapes are put together from a few shapes and paints. A style
   (`src/lib/themes.ts`, `src/components/theme`) brings other shapes and paints and some decoration, so everything
   that is added to the game has all three looks from the start.

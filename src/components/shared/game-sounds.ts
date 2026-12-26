@@ -61,6 +61,19 @@ const SOUNDS = {
   },
   rumbled: { tones: [{ from: 120, to: 80, length: 0.06, volume: 0.06, type: "sawtooth" }], gap: 0.09 },
   leftRoad: { tones: [{ from: 480, to: 120, length: 0.5, volume: 0.09, type: "triangle" }], gap: 0 },
+  sword: { tones: [{ from: 1400, to: 420, length: 0.14, volume: 0.06, type: "triangle" }], gap: 0.1 },
+  spin: { tones: [{ from: 420, to: 1100, length: 0.4, volume: 0.07, type: "triangle" }], gap: 0 },
+  bolt: { tones: [{ from: 1500, to: 300, length: 0.28, volume: 0.07 }], gap: 0 },
+  leap: {
+    tones: [
+      { from: 260, to: 700, length: 0.3, volume: 0.07, type: "triangle" },
+      { from: 150, to: 50, length: 0.35, volume: 0.16, type: "triangle", delay: 0.5 },
+    ],
+    gap: 0,
+  },
+  storm: { tones: [...TUNE([1319, 988, 1175, 784, 988, 587], 0.11, 0.06), { from: 90, to: 60, length: 0.9, volume: 0.09, type: "sawtooth" }], gap: 0 },
+  struck: { tones: [{ from: 240, to: 120, length: 0.1, volume: 0.11, type: "triangle" }], gap: 0.08 },
+  jumped: { tones: [{ from: 330, to: 1500, length: 0.45, volume: 0.08 }, { from: 500, to: 2000, length: 0.45, volume: 0.04, delay: 0.08 }], gap: 0 },
   record: { tones: TUNE([784, 988, 1175, 1568], 0.08, 0.11), gap: 0 },
   finished: { tones: TUNE([523, 659, 784, 1047], 0.12, 0.11), gap: 0 },
 } satisfies Record<string, { tones: Tone[]; gap: number }>;
@@ -81,6 +94,15 @@ export class GameSounds {
     } catch {
       this.context = null;
     }
+  }
+
+  /** For music, which is played by the one who has it. Null as long as nobody has touched anything. */
+  get audio(): AudioContext | null {
+    return this.context;
+  }
+
+  get isMuted(): boolean {
+    return this.muted;
   }
 
   setMuted(muted: boolean): void {

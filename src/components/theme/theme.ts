@@ -1,12 +1,11 @@
 import * as THREE from "three";
-import { readStored } from "@/lib/storage";
-import { THEME_KEY, dyed, parseTheme, repainted, type ThemeId } from "@/lib/themes";
+import { dyed, parseTheme, repainted, type ThemeId } from "@/lib/themes";
 
 /**
- * The style of this device. It is read once: everything that is drawn is made for one style, so the page
- * loads anew when somebody chooses another one.
+ * The style of this page; the server writes it on the page. It is read once: everything that is drawn is
+ * made for one style, so the page loads anew when the player moves to another realm.
  */
-export const THEME: ThemeId = parseTheme(readStored(THEME_KEY));
+export const THEME: ThemeId = parseTheme(typeof document === "undefined" ? null : document.documentElement.dataset.theme);
 
 /** One of three things, the one for the style of this device. */
 export function themed<T>(classic: T, doll: T, heroes: T): T {

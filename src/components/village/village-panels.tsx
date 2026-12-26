@@ -7,7 +7,6 @@ import {
   Check,
   Coins,
   Eye,
-  Footprints,
   Handshake,
   House,
   LogOut,
@@ -22,8 +21,10 @@ import { NameForm } from "@/components/door/name-form";
 import { ask } from "@/components/shared/ask";
 import { leaveTo } from "@/components/shared/leave-to";
 import { Sheet, bigButton } from "@/components/shared/sheet";
+import { RealmSign } from "@/components/realm/realm-panel";
 import { buildingPictures } from "@/components/village/village-pictures";
 import { pl } from "@/i18n/pl";
+import { realmBehind, type OtherRealm } from "@/lib/realms";
 import {
   BUILDING_IDS,
   HIGHEST_FLOOR,
@@ -131,6 +132,7 @@ export function BuildingCard({
   onChange,
   onEnter,
   onFindPartner,
+  onRealm,
   onClose,
 }: {
   site: Site;
@@ -144,6 +146,8 @@ export function BuildingCard({
   onChange: () => void;
   onEnter: () => void;
   onFindPartner: () => void;
+  /** Goes through the gate to another realm. */
+  onRealm: (realm: OtherRealm) => void;
   onClose: () => void;
 }) {
   const text = pl.game.village;
@@ -151,6 +155,7 @@ export function BuildingCard({
   const laying = Math.min(needed - laid, bricks);
   const gold = resourceOf(site.building) === "gold";
   const Gathered = gold ? Coins : BrickWall;
+  const realm = realmBehind(site.building);
   return (
     <Sheet label={text.buildings[site.building]} onClose={onClose}>
       <div className={panelBody}>
@@ -181,6 +186,16 @@ export function BuildingCard({
           >
             <Play className="w-9 h-9 fill-current" />
             <BrickWall className="w-8 h-8" />
+          </button>
+        )}
+        {realm && floor > 0 && (
+          <button
+            type="button"
+            aria-label={`${pl.realms.open}: ${pl.realms.names[realm]}`}
+            onClick={() => onRealm(realm)}
+            className={`${bigButton} bg-sage text-paper`}
+          >
+            <RealmSign realm={realm} className="w-10 h-10" />
           </button>
         )}
         {site.building === "petfarm" && floor > 0 && (
@@ -281,14 +296,12 @@ export function VillageCard({
   neighbour,
   onTrade,
   onVisit,
-  onEnter,
   onClose,
 }: {
   home: Home;
   neighbour: Neighbour;
   onTrade: (trade: boolean) => void;
   onVisit: () => void;
-  onEnter: () => void;
   onClose: () => void;
 }) {
   const text = pl.world;
@@ -306,14 +319,9 @@ export function VillageCard({
           <House className="w-6 h-6" />
           {buildings}
         </p>
-        <div className="flex gap-2">
-          <button type="button" aria-label={text.visit} onClick={onVisit} className={`${bigButton} bg-brass text-paper`}>
-            <Eye className="w-10 h-10" />
-          </button>
-          <button type="button" aria-label={pl.walk.enter} onClick={onEnter} className={`${bigButton} bg-terracotta text-paper`}>
-            <Footprints className="w-10 h-10" />
-          </button>
-        </div>
+        <button type="button" aria-label={text.visit} onClick={onVisit} className={`${bigButton} bg-brass text-paper`}>
+          <Eye className="w-10 h-10" />
+        </button>
         {trading ? (
           <>
             <p className="rounded-2xl bg-sage-soft py-3 text-lg text-sage">🤝 {text.trading}</p>

@@ -197,6 +197,44 @@ export class LabelLayer {
     return width;
   }
 
+  /** How much life somebody has left. */
+  lifeBar(at: { x: number; y: number }, width: number, share: number): void {
+    const ctx = this.context;
+    const height = Math.max(6, width * 0.13);
+    const bar = (inset: number, part: number, fill: string) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.roundRect(at.x - width / 2 + inset, at.y - height / 2 + inset, Math.max(0, (width - inset * 2) * part), height - inset * 2, height / 2);
+      ctx.fill();
+    };
+    bar(0, 1, "rgba(6, 14, 28, 0.85)");
+    if (share > 0) bar(1.5, share, share > 0.5 ? "#3ecf8e" : share > 0.25 ? "#f0b32e" : "#ee5a4f");
+  }
+
+  /** An arrow that points somewhere; `turn` is 0 for up and grows clockwise. */
+  arrow(at: { x: number; y: number }, turn: number, size: number, fill: string): void {
+    const ctx = this.context;
+    ctx.save();
+    ctx.translate(at.x, at.y);
+    ctx.rotate(turn);
+    ctx.beginPath();
+    ctx.moveTo(0, -size);
+    ctx.lineTo(size * 0.8, size * 0.15);
+    ctx.lineTo(size * 0.32, size * 0.15);
+    ctx.lineTo(size * 0.32, size * 0.8);
+    ctx.lineTo(-size * 0.32, size * 0.8);
+    ctx.lineTo(-size * 0.32, size * 0.15);
+    ctx.lineTo(-size * 0.8, size * 0.15);
+    ctx.closePath();
+    ctx.lineWidth = size * 0.28;
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.restore();
+  }
+
   /** The stick under a finger: a ring where the finger came down, and a knob that follows it. */
   stick(middle: { x: number; y: number }, radius: number, right: number, up: number): void {
     const ctx = this.context;

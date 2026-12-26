@@ -263,6 +263,29 @@ function heroCostume({ ball, cone, tube, crystal: stone }: AvatarKit, outfit: nu
   };
 }
 
+/** What somebody of a realm holds in the right hand, so that the others there know them. */
+export type Tool = "sword" | "wand";
+
+/** Straight ahead while the arm hangs, and upright when it is stretched out. */
+function toolPieces({ ball, tube, crystal: stone }: AvatarKit, tool: Tool | null): Piece[] {
+  const hand = -0.44;
+  if (tool === "sword") {
+    return [
+      { shape: stone, color: 0xdfe9f2, at: [0, hand, 0.62], size: [0.09, 0.17, 1.1] },
+      { shape: tube, color: GOLD, at: [0, hand, 0.17], size: [0.045, 0.36, 0.045] },
+      { shape: tube, color: DARK, at: [0, hand, 0], size: [0.04, 0.3, 0.04], turn: [Math.PI / 2, 0, 0] },
+      { shape: ball, color: GOLD, at: [0, hand, -0.17], size: [0.06, 0.06, 0.06] },
+    ];
+  }
+  if (tool === "wand") {
+    return [
+      { shape: tube, color: WHITE, at: [0, hand, 0.24], size: [0.03, 0.56, 0.03], turn: [Math.PI / 2, 0, 0] },
+      ...[0, Math.PI / 3, -Math.PI / 3].map((turn): Piece => ({ shape: stone, color: GOLD, at: [0, hand, 0.6], size: [0.12, 0.42, 0.14], turn: [Math.PI / 2, 0, turn] })),
+    ];
+  }
+  return [];
+}
+
 /** The figure of a player: a body, a head, two arms and two legs that move on their own. */
 export class AvatarModel {
   readonly root = new THREE.Group();
@@ -272,7 +295,7 @@ export class AvatarModel {
   private readonly legs: THREE.Mesh[];
   private readonly shapes: THREE.BufferGeometry[] = [];
 
-  constructor(look: Look, coat: THREE.Material) {
+  constructor(look: Look, coat: THREE.Material, tool: Tool | null = null) {
     const kit = new AvatarKit();
     const { ball, tube, smile } = kit;
     const skin = SKINS[look.skin];
@@ -328,6 +351,7 @@ export class AvatarModel {
         { shape: tube, color: outfit, at: [0, -0.2, 0], size: [0.095, 0.36, 0.095] },
         { shape: ball, color: skin, at: [0, -0.44, 0], size: [0.12, 0.12, 0.12] },
         ...costume.arm,
+        ...(side < 0 ? toolPieces(kit, tool) : []),
       ])
     );
     this.legs = [1, -1].map((side) =>
@@ -337,10 +361,7 @@ export class AvatarModel {
         ...costume.leg,
       ])
     );
-    for (const part of [...this.middle.children] as THREE.Mesh[]) {
-      part.material = coat;
-      part.castShadow = true;
-    }
+    this.wear(coat, true);
     this.middle.position.y = MIDDLE;
     this.root.add(this.middle);
     this.root.scale.setScalar(SIZE);
@@ -353,6 +374,14 @@ export class AvatarModel {
     const mesh = new THREE.Mesh(shape);
     parent.add(mesh);
     return mesh;
+  }
+
+  /** All parts have the same material. Something one can see through throws no shadow. */
+  wear(coat: THREE.Material, castShadow: boolean): void {
+    for (const part of this.middle.children as THREE.Mesh[]) {
+      part.material = coat;
+      part.castShadow = castShadow;
+    }
   }
 
   /** Stands the figure at a place in a pose. `size` makes it bigger, so that it can be found on the map. */

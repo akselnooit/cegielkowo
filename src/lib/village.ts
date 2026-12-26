@@ -37,6 +37,9 @@ const PLANS = {
   playground: { first: 66 },
   mill: { first: 66 },
   tower: { first: 66 },
+  /** These two open another realm, see `realms.ts`. */
+  palace: { first: 100, single: true },
+  barracks: { first: 100, single: true },
   castle: { first: 132 },
 } as const satisfies Record<string, BuildingPlan>;
 

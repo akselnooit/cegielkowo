@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { dressBuilding } from "@/components/theme/dress-up";
 import { flag, put, tree, type Builder, type Hue, type Spinner, type Triple } from "@/components/village/building-parts";
+import { GATE_BUILDERS } from "@/components/village/village-gates";
 import { WORKSHOPS } from "@/components/village/village-workshops";
 import type { BuildingId } from "@/lib/village";
 
@@ -42,6 +43,7 @@ function turret(group: THREE.Group, x: number, z: number, height: number, roof: 
 
 const BUILDERS: Record<BuildingId, Builder> = {
   ...WORKSHOPS,
+  ...GATE_BUILDERS,
   cottage: house("terracotta", "pink"),
   cabin: house("blue", "gold"),
 

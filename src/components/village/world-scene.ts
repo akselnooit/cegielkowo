@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { HEAD_TOP } from "@/components/people/avatar-model";
+import { StrikeShow } from "@/components/arena/strike-show";
+import { HEAD_TOP, type Tool } from "@/components/people/avatar-model";
 import { People, type Figure } from "@/components/people/people";
 import { Walker } from "@/components/people/walker";
 import { CreatureBatch } from "@/components/shared/creature-figure";
@@ -15,9 +16,12 @@ import { MOST_WAGONS, Wagons, type Trip } from "@/components/village/wagons";
 import { WorldCamera } from "@/components/village/world-camera";
 import { MEADOW, WorldGround } from "@/components/village/world-ground";
 import type { Look } from "@/lib/avatar";
+import { MEETING } from "@/lib/ball";
+import { FULL_LIFE, reached, type AttackId } from "@/lib/duel";
+import type { Hit, Step } from "@/lib/live";
+import { arrivalAt } from "@/lib/travel";
 import { TRIP_SECONDS, inStore, settled, tripsMade } from "@/lib/trade";
 import {
-  PLOT_GAP,
   WORTH_COLLECTING,
   construction,
   floorOf,
@@ -30,9 +34,8 @@ import {
   type Village,
 } from "@/lib/village";
 import { MOST_VILLAGERS } from "@/lib/village-people";
-import { clearSight, type Obstacle } from "@/lib/walking";
+import { clearSight, turnBetween, type Obstacle } from "@/lib/walking";
 import {
-  MAIN_PATH,
   VILLAGE_EDGE,
   WORLD_GAP,
   cellAt,
@@ -56,6 +59,7 @@ const ROOM_FOR_THOUGHTS = 30;
 /** Villages drawn in full besides the own one; each costs time. */
 const MOST_FULL = 6;
 const GOLD = color(0xf0b32e);
+const STRUCK = new THREE.Color(0xff7a59);
 /** On the map a wagon would be a dot, so it is never drawn shorter than this many pixels. */
 const WAGON_PIXELS = 15;
 const WAGON_LENGTH = 3.4;
@@ -93,6 +97,8 @@ const THOUGHTS: Record<BuildingId, string> = {
   playground: "🎈",
   mill: "🌾",
   tower: "🔭",
+  palace: "🎶",
+  barracks: "🛡️",
   castle: "👑",
 };
 
@@ -110,6 +116,15 @@ interface Settlement {
   village: Village;
   partners: number[];
   market: Site | null;
+}
+
+/** A village one can jump to. */
+export interface Destination {
+  id: number;
+  name: string;
+  village: Village;
+  /** Others who are there on foot right now. */
+  people: number;
 }
 
 const keyOf = ({ column, row }: Cell) => `${column}/${row}`;
@@ -153,6 +168,14 @@ export class WorldScene {
   private readonly walls = new Map<string, Obstacle[]>();
   /** Somebody on foot whom the eye follows for a moment. */
   private spotted: { who: number; left: number } | null = null;
+  private readonly strikes: StrikeShow;
+  /** Where the figure was when the player began to look from above. */
+  private left: Step | null = null;
+  /**
+   * For a princess on foot: the villages of the other princesses. An arrow points to the closest one who is
+   * on foot, or else to the closest of these villages. Null when nobody is looked for.
+   */
+  seeking: readonly number[] | null = null;
 
   constructor(canvas: HTMLCanvasElement, labelCanvas: HTMLCanvasElement) {
     this.labels = new LabelLayer(labelCanvas, this.view.camera);
@@ -175,6 +198,7 @@ export class WorldScene {
     this.scene.add(this.loads.mesh);
     this.wagons = this.keep(new Wagons(this.scene));
     this.people = this.keep(new People(this.scene));
+    this.strikes = this.keep(new StrikeShow(this.scene));
     this.sky = this.keep(new Sky(this.scene, MEADOW));
     this.keep(this.shapes);
   }
@@ -312,14 +336,63 @@ export class WorldScene {
     this.view.flyTo({ x, z }, Math.max(this.view.villageDistance * 2.4, this.view.farthest * 0.45));
   }
 
-  /** Puts the figure of the player on the main path of a village and goes down to it. */
-  startWalk(villageId: number, name: string, look: Look): void {
-    const settlement = this.settlements.find(({ id }) => id === villageId) ?? this.settlements[0];
-    if (!settlement) return;
-    const { x, z } = settlement.middle;
-    // On the quiet path beside the main one, because there the wagons drive.
-    this.walker = new Walker({ x: x - MAIN_PATH, z: z + MAIN_PATH + PLOT_GAP * 1.3, heading: Math.PI }, name, look);
+  /**
+   * The figure of the player goes out into its own village; to all others it has to walk or jump. After a
+   * look from above it goes on from where it was, unless it is wanted at home.
+   */
+  startWalk(name: string, look: Look, tool: Tool | null, isWantedHome: boolean): void {
+    this.walker = new Walker((!isWantedHome && this.left) || arrivalAt(this.ownMiddle), name, look);
+    this.walker.tool = tool;
     this.sky.show(true);
+  }
+
+  /** Every village the figure can jump to, its own first and then the closest. */
+  destinations(others: readonly Figure[]): Destination[] {
+    const { walker } = this;
+    if (!walker) return [];
+    const inside = (place: Point, middle: Point) => Math.max(Math.abs(place.x - middle.x), Math.abs(place.z - middle.z)) < VILLAGE_EDGE + 3;
+    const away = ({ id, middle }: Settlement) => (id === this.home?.id ? -1 : Math.hypot(middle.x - walker.x, middle.z - walker.z));
+    return this.settlements
+      .filter(({ middle }) => !inside(walker, middle))
+      .sort((a, b) => away(a) - away(b))
+      .map(({ id, name, village, middle }) => ({ id, name, village, people: others.filter((other) => inside(other, middle)).length }));
+  }
+
+  jumpTo(villageId: number): void {
+    const settlement = this.settlements.find(({ id }) => id === villageId);
+    if (!this.walker || !settlement) return;
+    this.sparks.burst(this.walker.x, 1, this.walker.z, GOLD, 40, 5);
+    this.walker.jump(arrivalAt(settlement.middle, Math.random()));
+    this.sparks.burst(this.walker.x, 1, this.walker.z, GOLD, 60, 6);
+  }
+
+  /** The figure of the player attacks. Small hands do not aim, so it turns to the closest one by itself. */
+  attack(attack: AttackId, others: readonly Figure[]): void {
+    const { walker } = this;
+    if (!walker) return;
+    const standing = others.filter(({ life }) => life !== 0).map((figure) => ({ step: figure }));
+    const targets = reached(attack, walker, standing).map(({ step }) => step);
+    if (targets[0]) walker.heading = Math.atan2(targets[0].x - walker.x, targets[0].z - walker.z);
+    walker.start(attack);
+    this.strikes.show(attack, walker, targets);
+  }
+
+  /** What others do in a fight, and what the attack of anybody has done. */
+  showAttack(attack: AttackId, by: number | null, hits: readonly Hit[], me: number, others: readonly Figure[]): void {
+    const placeOfWho = (who: number) => (who === me ? this.walker : others.find((other) => other.who === who));
+    const from = by === null ? null : placeOfWho(by);
+    if (from) this.strikes.show(attack, from, hits.flatMap(({ who }) => placeOfWho(who) ?? []));
+    for (const { who, harm, life } of hits) {
+      const at = placeOfWho(who);
+      if (!at) continue;
+      this.sparks.burst(at.x, 0.9, at.z, life === 0 ? GOLD : STRUCK, life === 0 ? 50 : 16, life === 0 ? 6 : 4);
+      this.labels.float(life === 0 ? "👻" : `-${harm}`, at.x, 1.5, at.z, false);
+    }
+  }
+
+  /** Points that were won rise over the head of the player. */
+  showPoints(points: number): void {
+    if (this.walker) this.labels.float(`+${points} 🏆`, this.walker.x, 1.9, this.walker.z, true);
   }
 
   /** For the buttons: comes closer or goes farther away. */
@@ -329,6 +402,7 @@ export class WorldScene {
   }
 
   endWalk(): void {
+    this.left = this.walker?.step ?? this.left;
     this.walker = null;
     this.stickAt = null;
     this.sky.show(false);
@@ -579,7 +653,7 @@ export class WorldScene {
 
   /** Names and pictures over the heads of everybody on foot. */
   private drawFigures(figures: readonly Figure[], size: number): void {
-    for (const { who, name, x, z, emote } of figures) {
+    for (const { who, name, x, z, emote, life = null } of figures) {
       // Whoever jumps takes the name and the picture along.
       const at = this.labels.project(x, HEAD_TOP * size + 0.25 + this.people.liftOf(who) * size, z);
       if (!this.isOnScreen(at)) continue;
@@ -588,6 +662,11 @@ export class WorldScene {
       const { x: midX, z: midZ } = this.view.view;
       const isNear = !this.walker || Math.hypot(x - midX, z - midZ) < NAME_DISTANCE;
       if (!own && isNear) this.labels.write(name, at, letters, "#1c1b19", "rgba(255, 255, 255, 0.85)");
+      if (life !== null && isNear) {
+        const y = own ? at.y : at.y + letters * 1.05;
+        if (life === 0) this.labels.write("👻", { x: at.x, y: own ? y : y + 6 }, Math.max(18, letters * 1.4), "#1c1b19", null);
+        else this.labels.lifeBar({ x: at.x, y }, Math.min(own ? 84 : 70, Math.max(34, at.scale * (own ? 0.75 : 0.62))), life / FULL_LIFE);
+      }
       if (this.spotted?.who === who) {
         this.labels.write("👇", { x: at.x, y: at.y - 40 - Math.abs(Math.sin(this.clock * 4)) * 14 }, 38, "#1c1b19", null);
       }
@@ -596,6 +675,24 @@ export class WorldScene {
       const y = at.y - (own || !isNear ? big * 0.5 : letters + big * 0.75) + Math.sin(this.clock * 7) * 2;
       this.labels.write(emote, { x: at.x, y }, big, "#1c1b19", "rgba(255, 255, 255, 0.95)");
     }
+  }
+
+  /** Shows a princess the way to the closest other one, wherever in the world that is. */
+  private drawWay(others: readonly Figure[]): void {
+    const { walker, seeking } = this;
+    if (!walker || !seeking) return;
+    const onFoot: Point[] = others.filter(({ kin }) => kin);
+    const goals = onFoot.length > 0 ? onFoot : this.settlements.filter(({ id }) => seeking.includes(id)).map(({ middle }) => middle);
+    const away = ({ x, z }: Point) => Math.hypot(x - walker.x, z - walker.z);
+    const [goal] = [...goals].sort((a, b) => away(a) - away(b));
+    if (!goal || away(goal) < MEETING) return;
+    // To the right is where the heading becomes smaller.
+    const turn = -turnBetween(walker.turn, Math.atan2(goal.x - walker.x, goal.z - walker.z));
+    const middle = this.labels.project(walker.x, 0.7, walker.z);
+    const far = Math.min(120, this.labels.width * 0.27) + Math.sin(this.clock * 5) * 7;
+    const at = (distance: number) => ({ x: middle.x + Math.sin(turn) * distance, y: middle.y - Math.cos(turn) * distance * 0.8 });
+    this.labels.arrow(at(far), turn, 26, "#e0218a");
+    this.labels.write("👑", at(far - 48), 26, "#1c1b19", null);
   }
 
   /** One picture of the world. `now` is the clock of the server, `others` is everybody else on foot. */
@@ -621,6 +718,7 @@ export class WorldScene {
     this.sky.draw(this.view.view.x, this.view.view.z, this.clock);
 
     this.sparks.draw(dt);
+    this.strikes.draw(dt);
     this.moveSun();
     this.renderer.render(this.scene, this.view.camera);
 
@@ -630,6 +728,7 @@ export class WorldScene {
     this.drawThoughts(models);
     if (!afoot) this.drawNames();
     this.drawFigures(figures, tall);
+    this.drawWay(others);
     if (this.stickAt && this.walker?.stick) this.labels.stick(this.stickAt, STICK_RADIUS, this.walker.stick.x, this.walker.stick.y);
     this.labels.drawFloats(dt);
   }

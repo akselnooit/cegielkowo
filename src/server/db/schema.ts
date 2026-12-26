@@ -22,6 +22,10 @@ export const players = pgTable("players", {
   /** How many friends came through the link, never who they are, and how many gifts for that still wait. */
   friends: integer("friends").notNull().default(0),
   gifts: integer("gifts").notNull().default(0),
+  /** The realm the player is in, see `src/lib/realms.ts`. Others hear of it only when they are there as well. */
+  realm: text("realm").notNull().default("home"),
+  /** Won in fights. They never go away, also when the player leaves the heroes. */
+  points: integer("points").notNull().default(0),
   createdAt: createdAt(),
 });
 

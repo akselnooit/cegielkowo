@@ -1,12 +1,30 @@
 /** How a figure moves: walking, and everything one can do to greet others. Only angles and heights, no drawing. */
 
+import { DANCES, DANCE_SECONDS, type DanceId } from "@/lib/ball";
+import type { AttackId } from "@/lib/duel";
+import { FURTHER_MOVES } from "@/lib/further-moves";
+
 export type ActId = "wave" | "jump" | "jacks" | "flip" | "dance";
 export const ACTS: readonly ActId[] = ["wave", "jump", "jacks", "flip", "dance"];
 
+/** Everything a figure can do: greet others, dance at a ball and fight among heroes. */
+export type MoveId = ActId | DanceId | AttackId;
 /** How long everything takes, in seconds. */
-export const ACT_SECONDS: Record<ActId, number> = { wave: 1.8, jump: 0.8, jacks: 2.8, flip: 1.05, dance: 3.6 };
+export const ACT_SECONDS: Record<MoveId, number> = {
+  wave: 1.8,
+  jump: 0.8,
+  jacks: 2.8,
+  flip: 1.05,
+  dance: 3.6,
+  ...(Object.fromEntries(DANCES.map((dance) => [dance, DANCE_SECONDS])) as Record<DanceId, number>),
+  sword: 0.5,
+  spin: 0.8,
+  bolt: 0.6,
+  leap: 0.85,
+  storm: 1.3,
+};
 /** For these one has to stand still; walking on ends them. */
-const STANDING: readonly ActId[] = ["jacks", "dance"];
+const STANDING: readonly MoveId[] = ["jacks", "dance", ...DANCES];
 
 /** Pictures to send to others. Friendly ones only. */
 export const EMOTES = ["👋", "❤️", "😂", "😮", "👍", "🎉", "🤝", "🧱"] as const;
@@ -15,7 +33,7 @@ export function isAct(value: unknown): value is ActId {
   return ACTS.includes(value as ActId);
 }
 
-export function canWalkDuring(act: ActId): boolean {
+export function canWalkDuring(act: MoveId): boolean {
   return !STANDING.includes(act);
 }
 
@@ -41,17 +59,17 @@ export interface Pose {
 
 const { PI, sin, cos, abs } = Math;
 /** Up and down again between 0 and 1, slow at the top. */
-const arc = (t: number) => sin(Math.min(1, Math.max(0, t)) * PI);
+export const arc = (t: number) => sin(Math.min(1, Math.max(0, t)) * PI);
 /** How long a figure takes to raise its arms for a move and to let them down again. */
 const EASE_SECONDS = 0.17;
 /** From 0 to 1, soft at both ends. */
-const soft = (t: number) => (1 - cos(Math.min(1, Math.max(0, t)) * PI)) / 2;
+export const soft = (t: number) => (1 - cos(Math.min(1, Math.max(0, t)) * PI)) / 2;
 
 /**
  * The pose of a figure. `stride` grows with every step, `pace` is 0 while standing and 1 at full speed.
  * `seconds` counts from the start of the act.
  */
-export function poseAt(stride: number, pace: number, act: ActId | null, seconds: number, clock: number): Pose {
+export function poseAt(stride: number, pace: number, act: MoveId | null, seconds: number, clock: number): Pose {
   const swing = sin(stride) * 0.75 * pace;
   const breath = sin(clock * 2.2) * 0.04 * (1 - pace);
   const pose: Pose = {
@@ -98,6 +116,8 @@ export function poseAt(stride: number, pace: number, act: ActId | null, seconds:
     const tucked = arc(t) ** 0.6;
     pose.arms = [blend(pose.arms[0], 0.5 + tucked * 1.1, 0.2), blend(pose.arms[1], 0.5 + tucked * 1.1, 0.2)];
     pose.legs = [blend(pose.legs[0], tucked * 1.6, 0.05), blend(pose.legs[1], tucked * 1.6, 0.05)];
+  } else if (act !== "dance") {
+    FURTHER_MOVES[act]({ pose, t, seconds, strength, blend });
   } else {
     const beat = seconds * 7;
     pose.lift += abs(sin(beat)) * 0.12 * strength;

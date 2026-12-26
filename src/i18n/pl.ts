@@ -88,9 +88,48 @@ export const pl = {
     done: "Gotowe",
   },
 
-  themes: {
-    title: "Zmień styl gry",
-    names: { classic: "Zwykły styl", doll: "Różowy świat lalek", heroes: "Kraina bohaterów" },
+  realms: {
+    names: { home: "Zwykły świat", arena: "Kraina bohaterów (PvP)", palace: "Świat księżniczek" },
+    questions: {
+      arena: "Chcesz przejść w tryb PvP?",
+      palace: "Chcesz wejść do świata księżniczek?",
+    },
+    about: {
+      arena: "Możesz tu atakować innych i zbierać punkty. Lepsze koszary dają lepsze ataki. Gdy ktoś Cię pokona, nic nie tracisz.",
+      palace: "Znajdź na świecie inną księżniczkę, a razem traficie na bal. Prowadzi do niej strzałka.",
+    },
+    enter: "Tak, wchodzę",
+    later: "Nie teraz",
+    leave: "Wróć do zwykłego świata",
+    open: "Przejście",
+  },
+
+  travel: {
+    title: "Przenieś się do innej wioski",
+    wait: "Następny skok za sekund:",
+    here: "Spaceruje tam osób",
+  },
+
+  arena: {
+    attacks: { sword: "Cios mieczem", spin: "Wir miecza", bolt: "Kryształowy pocisk", leap: "Skok z uderzeniem", storm: "Burza kryształów" },
+    locked: "Zbuduj lepsze koszary",
+    needs: "Potrzebne etapy koszar",
+    toBarracks: "Idź do koszar",
+    board: "Najlepsi bohaterowie",
+    points: "Punkty",
+    place: "Miejsce",
+    empty: "Nikt nie ma jeszcze punktów. Bądź pierwszy!",
+    rules: { hero: "Pokonany bohater PvP", other: "Pokonany zwykły gracz" },
+  },
+
+  ball: {
+    title: "Bal księżniczek",
+    alone: "Nikogo nie ma teraz w świecie księżniczek",
+    explain: "Na bal potrzeba dwóch osób. Poproś kogoś, żeby też zbudował pałac księżniczek i wszedł do świata księżniczek.",
+    follow: "Idź za strzałką do drugiej księżniczki",
+    call: "Inna księżniczka już tu jest. Wyjdź na spacer i ją znajdź!",
+    leave: "Wróć z balu",
+    dances: { twirl: "Piruet", sway: "Kołysanie", clap: "Klaskanie", kick: "Wymachy", wiggle: "Kręcenie", bow: "Ukłon" },
   },
 
   playing: {
@@ -278,6 +317,8 @@ export const pl = {
         fountain: "Fontanna",
         tower: "Wieża",
         playground: "Plac zabaw",
+        palace: "Pałac księżniczek",
+        barracks: "Koszary",
       },
     },
   },

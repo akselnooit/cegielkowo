@@ -106,3 +106,17 @@
   user-select: none;
   -webkit-touch-callout: none;
 }
+
+/** The shade over a button that is not ready yet. */
+@keyframes refill {
+  from {
+    height: 100%;
+  }
+  to {
+    height: 0;
+  }
+}
+.refill {
+  height: 0;
+  animation: refill linear;
+}

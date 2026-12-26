@@ -4,7 +4,7 @@ import { AvatarModel, HEAD_TOP } from "@/components/people/avatar-model";
 import { Walker } from "@/components/people/walker";
 import { villageObstacles } from "@/components/village/obstacles";
 import { ALL_CHOICES, LOOK_PARTS, randomLook, type Look } from "@/lib/avatar";
-import { ACTS, ACT_SECONDS, poseAt } from "@/lib/avatar-moves";
+import { ACT_SECONDS, poseAt, type MoveId } from "@/lib/avatar-moves";
 import { BUILDING_IDS, PLOT_GAP, SIDE, fullPrice, placeOf, type BuildingId, type Site } from "@/lib/village";
 import { BODY, WALK_SPEED, type Obstacle } from "@/lib/walking";
 import { VILLAGE_EDGE } from "@/lib/world";
@@ -47,13 +47,36 @@ describe("the figure of a player", () => {
     expect(box.min.y).toBeLessThan(0.05);
     expect(Math.abs(box.max.y - HEAD_TOP)).toBeLessThan(0.12);
     expect(box.getCenter(new THREE.Vector3()).x).toBeCloseTo(3, 0);
-    for (const act of ACTS) {
+    // Greetings, dances and attacks alike.
+    for (const act of Object.keys(ACT_SECONDS) as MoveId[]) {
       for (let t = 0; t < ACT_SECONDS[act]; t += 0.05) {
         model.place(0, 0, 0, poseAt(0, 0, act, t, 0));
         expect(box.setFromObject(model.root, true).min.y, `${act} at ${t.toFixed(2)}`).toBeGreaterThan(-0.06);
       }
     }
     model.dispose();
+  });
+});
+
+describe("what somebody of a realm holds", () => {
+  it("is in the hand, does not reach into the ground while they walk, and nobody else has it", () => {
+    const parts = (tool: "sword" | "wand" | null) => {
+      const model = new AvatarModel(plain, coat, tool);
+      const box = new THREE.Box3();
+      for (let stride = 0; stride < 7; stride += 0.4) {
+        model.place(0, 0, 0, poseAt(stride, 1, null, 0, 0));
+        expect(box.setFromObject(model.root, true).min.y).toBeGreaterThan(-0.06);
+      }
+      let points = 0;
+      model.root.traverse((piece) => {
+        if (piece instanceof THREE.Mesh) points += (piece.geometry as THREE.BufferGeometry).attributes.position.count;
+      });
+      model.dispose();
+      return points;
+    };
+    const [none, sword, wand] = [parts(null), parts("sword"), parts("wand")];
+    expect(sword).toBeGreaterThan(none);
+    expect(wand).toBeGreaterThan(none);
   });
 });
 
