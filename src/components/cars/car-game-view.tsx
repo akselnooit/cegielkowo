@@ -23,27 +23,32 @@ import {
   ResultPicture,
   Shop,
   SideDoors,
+  SkinDoor,
   grouped,
   useGameScreen,
   type Currency,
   type Icon,
   type Screen,
 } from "@/components/shared/game-ui";
+import { Mates } from "@/components/shared/mates";
 import { useGameSurface } from "@/components/shared/use-game-surface";
 import { useGames, type Player } from "@/components/shared/use-games";
 import { usePresence } from "@/components/shared/use-presence";
 import { useSounds } from "@/components/shared/use-sounds";
+import { useTogether } from "@/components/shared/use-together";
+import { SkinShop } from "@/components/skins/skin-shop";
 import { pl } from "@/i18n/pl";
 import { createRide, placeOfRide, ridePay, type RideOptions, type RidePay } from "@/lib/car-game";
 import type { CarProgress } from "@/lib/car-progress";
 import { CAR_UPGRADES, NO_CAR_UPGRADES, carUpgradePrice, moneyFactor, type CarUpgradeId } from "@/lib/car-upgrades";
+import { nextCourse } from "@/lib/together";
 
 const UPGRADE_ICONS: Record<CarUpgradeId, Icon> = { car: CarFront, sling: SlingshotIcon, money: Banknote };
 const MONEY: Currency = { icon: Banknote, label: pl.game.cars.money, tone: "text-sage" };
 
-function rideOptions(progress: CarProgress): RideOptions {
+function rideOptions(progress: CarProgress, course: number): RideOptions {
   return {
-    place: placeOfRide(progress.rides),
+    place: placeOfRide(course),
     upgrades: progress.upgrades,
     best: progress.best,
     seed: Math.floor(Math.random() * 2 ** 31),
@@ -53,25 +58,34 @@ function rideOptions(progress: CarProgress): RideOptions {
 /** The game with the cars shot from a slingshot, on the whole screen. */
 export function CarGameView({ player }: { player: Player }) {
   const text = pl.game.cars;
-  const { games, play } = useGames(player);
-  const { cars: progress, wallet } = games;
+  const state = useGames(player);
+  const { games, play } = state;
+  const { cars: progress, wallet, closet } = games;
+  // Alone the rides are simply counted; friends on the same road count them together.
+  const [course, setCourse] = useState(progress.rides);
   const [pay, setPay] = useState<RidePay>(() => ridePay(0, 0, NO_CAR_UPGRADES));
-  const [options, setOptions] = useState<RideOptions>(() => rideOptions(progress));
+  const [options, setOptions] = useState<RideOptions>(() => rideOptions(progress, course));
   const [report, setReport] = useState<RideReport>(() => reportOf(createRide(options)));
   const [screen, setScreen] = useGameScreen();
   const { sounds, muted, toggleMuted } = useSounds();
+  const [dressing, setDressing] = useState(false);
   useGameSurface();
   usePresence();
 
   const prepare = useCallback(
-    (nextScreen: Screen, from: CarProgress) => {
-      const next = rideOptions(from);
+    (nextScreen: Screen, from: CarProgress, through: number) => {
+      const next = rideOptions(from, through);
+      setCourse(through);
       setOptions(next);
       setReport(reportOf(createRide(next)));
       setScreen(nextScreen);
     },
     [setScreen]
   );
+  const { link, mates } = useTogether("cars", ({ course: theirs }) => {
+    // Whoever has not begun yet moves to the road of the others.
+    if (screen === "menu" && theirs !== null && theirs !== course) prepare("menu", progress, theirs);
+  });
 
   const start = useCallback(() => {
     sounds.unlock();
@@ -89,7 +103,7 @@ export function CarGameView({ player }: { player: Player }) {
 
   function playNext() {
     sounds.unlock();
-    prepare("playing", progress);
+    prepare("playing", progress, nextCourse(course, link.courses));
   }
 
   function buy(upgrade: CarUpgradeId) {
@@ -98,7 +112,7 @@ export function CarGameView({ player }: { player: Player }) {
     sounds.unlock();
     sounds.play([{ type: "power" }]);
     // In the menu the car in the slingshot is the one to play with, so it gets the upgrade at once.
-    if (screen === "menu") prepare("menu", done.state.cars);
+    if (screen === "menu") prepare("menu", done.state.cars, course);
   }
 
   const shop = (
@@ -116,12 +130,16 @@ export function CarGameView({ player }: { player: Player }) {
       onBuy={buy}
     />
   );
+  const door = <SkinDoor skin={closet.worn.car} label={pl.skins.titles.car} onOpen={() => setDressing(true)} />;
   const record = screen === "won";
 
   return (
     <div className="fixed inset-0 z-50 bg-paper text-ink">
       <CarStage
         options={options}
+        course={course}
+        skin={closet.worn.car}
+        link={link}
         running={screen === "playing"}
         sounds={sounds}
         onReport={setReport}
@@ -139,6 +157,8 @@ export function CarGameView({ player }: { player: Player }) {
         <Counter icon={Banknote} label={text.notes} value={report.collected} tone="text-sage" />
         <Counter icon={Trophy} label={text.best} value={progress.best} tone="text-brass" />
       </GameHeader>
+
+      <Mates mates={mates} icon={Flag} label={text.metres} />
 
       {screen === "playing" && report.waiting && (
         <div
@@ -171,13 +191,14 @@ export function CarGameView({ player }: { player: Player }) {
             ]}
           />
           <PlayButton label={text.ride} onClick={start} />
+          {door}
           {shop}
           <SideDoors bricks={wallet.bricks} />
         </Panel>
       )}
 
       {screen === "paused" && (
-        <PausePanel bricks={wallet.bricks} onResume={start} onRestart={() => prepare("menu", progress)} />
+        <PausePanel bricks={wallet.bricks} onResume={start} onRestart={() => prepare("menu", progress, course)} />
       )}
 
       {(screen === "won" || screen === "lost") && (
@@ -197,10 +218,21 @@ export function CarGameView({ player }: { player: Player }) {
               </p>
             )}
           </ResultPicture>
+          {door}
           {shop}
           <PlayButton label={text.rideAgain} onClick={playNext} />
           <SideDoors bricks={wallet.bricks} />
         </Panel>
+      )}
+
+      {dressing && (
+        <SkinShop
+          kind="car"
+          games={state}
+          sounds={sounds}
+          onChanged={() => link.reopen()}
+          onClose={() => setDressing(false)}
+        />
       )}
     </div>
   );

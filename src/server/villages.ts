@@ -1,5 +1,8 @@
-import { and, asc, count, eq, inArray, max, or, sql } from "drizzle-orm";
-import { parseLook, type Look } from "@/lib/avatar";
+import crypto from "node:crypto";
+import { and, asc, count, eq, inArray, isNull, lt, max, ne, or, sql } from "drizzle-orm";
+import { parseLook, randomLook, type Look } from "@/lib/avatar";
+import { MOST_FRIENDS, giftsWorth } from "@/lib/friends";
+import { ownsLook, parseCloset, type Worn } from "@/lib/skins";
 import { emptied, inStore, settled, type TradeBook } from "@/lib/trade";
 import {
   canChoose,
@@ -91,7 +94,7 @@ export function marketFloor(village: Village): number {
 }
 
 /** What the home of a player needs to know about the player. */
-type Owner = Pick<Home, "wallet" | "look">;
+type Owner = Pick<Home, "wallet" | "look" | "gifts">;
 
 /** A village with everything on it and its book kept up to now. */
 async function readHome(db: Executor, row: VillageRow, owner: Owner, now: Date): Promise<Home> {
@@ -112,11 +115,11 @@ async function readHome(db: Executor, row: VillageRow, owner: Owner, now: Date):
 
 async function ownerOf(db: Executor, playerId: number, lock = false): Promise<Owner> {
   const query = db
-    .select({ gold: players.gold, bricks: players.bricks, look: players.look })
+    .select({ gold: players.gold, bricks: players.bricks, look: players.look, gifts: players.gifts })
     .from(players)
     .where(eq(players.id, playerId));
-  const [{ look, ...wallet }] = lock ? await query.for("update") : await query;
-  return { wallet, look: parseLook(look) };
+  const [{ look, gifts, ...wallet }] = lock ? await query.for("update") : await query;
+  return { wallet, look: parseLook(look), gifts };
 }
 
 /** The village of a player as it is now, or null when it has not been founded yet. */
@@ -124,6 +127,21 @@ export async function homeOf(playerId: number, now = new Date()): Promise<Home |
   const db = await getDb();
   const row = await ownVillage(db, playerId);
   return row && readHome(db, row, await ownerOf(db, playerId), now);
+}
+
+/** What others see of a player, or null when there is no village yet. */
+export async function visitorOf(
+  playerId: number
+): Promise<{ village: number; name: string; look: Look; worn: Worn } | null> {
+  const db = await getDb();
+  const [row] = await db
+    .select({ village: villages.id, name: villages.name, look: players.look, closet: players.closet })
+    .from(villages)
+    .innerJoin(players, eq(players.id, villages.ownerId))
+    .where(eq(villages.ownerId, playerId));
+  if (!row) return null;
+  const { village, name, look, closet } = row;
+  return { village, name, look: parseLook(look) ?? randomLook(village), worn: parseCloset(closet).worn };
 }
 
 function saveBook(tx: Executor, villageId: number, book: TradeBook) {
@@ -229,10 +247,36 @@ export function collectAt(playerId: number, plot: number, now = new Date()) {
   });
 }
 
+/** Opens all gifts that wait for a player. */
+export function openGifts(playerId: number, now = new Date()) {
+  return changeHome(playerId, now, async (tx, { gifts }) => {
+    const { gold, bricks } = giftsWorth(gifts);
+    await tx
+      .update(players)
+      .set({ gifts: 0, gold: sql`${players.gold} + ${gold}`, bricks: sql`${players.bricks} + ${bricks}` })
+      .where(eq(players.id, playerId));
+    return bricks;
+  });
+}
+
+/** Brings the gift for a new village to whoever invited its owner. Who that was is not written down anywhere. */
+async function thankFriend(tx: Executor, playerId: number, inviteCode: string): Promise<void> {
+  await tx
+    .update(players)
+    .set({ friends: sql`${players.friends} + 1`, gifts: sql`${players.gifts} + 1` })
+    .where(and(eq(players.inviteCode, inviteCode), ne(players.id, playerId), lt(players.friends, MOST_FRIENDS)));
+}
+
 /** Founds the village of a new player at the next free place of the world. */
-export async function foundVillage(playerId: number, name: string): Promise<"founded" | "taken"> {
+export async function foundVillage(
+  playerId: number,
+  name: string,
+  inviteCode: string | null = null
+): Promise<"founded" | "taken"> {
   const db = await getDb();
   return db.transaction(async (tx) => {
+    // The player first and the villages second, as everywhere, so that nobody waits for each other forever.
+    if (inviteCode) await tx.select({ id: players.id }).from(players).where(eq(players.inviteCode, inviteCode)).for("update");
     // Two newcomers at the same moment must not get the same place.
     await tx.execute(sql`LOCK TABLE ${villages} IN SHARE ROW EXCLUSIVE MODE`);
     if (await ownVillage(tx, playerId)) return "founded";
@@ -242,7 +286,9 @@ export async function foundVillage(playerId: number, name: string): Promise<"fou
       .values({ ownerId: playerId, name, nameKey: nameKey(name), slot: (last ?? -1) + 1 })
       .onConflictDoNothing()
       .returning({ id: villages.id });
-    return village ? "founded" : "taken";
+    if (!village) return "taken";
+    if (inviteCode) await thankFriend(tx, playerId, inviteCode);
+    return "founded";
   });
 }
 
@@ -260,23 +306,44 @@ export async function renameVillage(playerId: number, name: string): Promise<"re
   });
 }
 
-/** Dresses the figure of a player. */
-export async function saveLook(playerId: number, look: Look): Promise<void> {
+/** Dresses the figure of a player. False for a hat that was not bought. */
+export async function saveLook(playerId: number, look: Look): Promise<boolean> {
   const db = await getDb();
+  const [{ closet }] = await db.select({ closet: players.closet }).from(players).where(eq(players.id, playerId));
+  if (!ownsLook(parseCloset(closet), look)) return false;
   await db.update(players).set({ look }).where(eq(players.id, playerId));
+  return true;
 }
 
-/** The villages around the one of a player, closest first. Nobody learns who lives there. */
-export async function neighboursOf(playerId: number): Promise<Neighbour[]> {
+/** The code in the link of a player; made when it is asked for the first time and the same from then on. */
+export async function inviteCodeOf(playerId: number): Promise<string> {
+  const db = await getDb();
+  await db
+    .update(players)
+    .set({ inviteCode: crypto.randomBytes(9).toString("base64url") })
+    .where(and(eq(players.id, playerId), isNull(players.inviteCode)));
+  const [{ inviteCode }] = await db
+    .select({ inviteCode: players.inviteCode })
+    .from(players)
+    .where(eq(players.id, playerId));
+  return inviteCode!;
+}
+
+/**
+ * The villages around the one of a player, closest first. Nobody learns who lives there. `wanted` is a
+ * village that has to be among them even if it is far away.
+ */
+export async function neighboursOf(playerId: number, wanted: number | null = null): Promise<Neighbour[]> {
   const db = await getDb();
   const own = await ownVillage(db, playerId);
   if (!own) return [];
   const partners = new Set(await partnersOf(db, own.id));
+  const rank = (id: number) => (id === wanted ? 2 : partners.has(id) ? 1 : 0);
   const all = await db.select({ id: villages.id, name: villages.name, slot: villages.slot }).from(villages);
   const near = all
     .filter(({ id }) => id !== own.id)
     .map((village) => ({ ...village, away: stepsBetween(own.slot, village.slot) }))
-    .sort((a, b) => Number(partners.has(b.id)) - Number(partners.has(a.id)) || a.away - b.away || a.slot - b.slot)
+    .sort((a, b) => rank(b.id) - rank(a.id) || a.away - b.away || a.slot - b.slot)
     .slice(0, MOST_NEIGHBOURS);
   if (near.length === 0) return [];
 

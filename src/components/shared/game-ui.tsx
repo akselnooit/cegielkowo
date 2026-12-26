@@ -10,6 +10,7 @@ import {
   House,
   LayoutGrid,
   Moon,
+  Palette,
   Pause,
   Play,
   Plus,
@@ -20,6 +21,8 @@ import {
   X,
 } from "lucide-react";
 import { pl } from "@/i18n/pl";
+import { SkinPicture } from "@/components/skins/skin-pictures";
+import type { SkinId } from "@/lib/skins";
 import type { Reward } from "@/lib/wallet";
 
 // The players are children who cannot read yet, so everything here is a picture or a number. The words
@@ -60,7 +63,7 @@ export function useGameScreen(): [Screen, Dispatch<SetStateAction<Screen>>] {
 
 export function Panel({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="absolute inset-0 z-20 flex justify-center px-4 pb-4 pt-24 bg-ink/35 overflow-y-auto">
+    <div className="absolute inset-0 z-20 flex justify-center px-4 pb-4 pt-[7.75rem] bg-ink/35 overflow-y-auto">
       <section
         role="dialog"
         aria-label={label}
@@ -94,6 +97,16 @@ export function PlayButton({
     >
       <Picture className={`w-11 h-11 ${again ? "" : "fill-current"}`} />
       {level !== undefined && <span className="text-4xl tabular-nums">{level}</span>}
+    </button>
+  );
+}
+
+/** Opens the shop with the looks of the snake, the car or the squad, and shows the one in use. */
+export function SkinDoor({ skin, label, onOpen }: { skin: SkinId; label: string; onOpen: () => void }) {
+  return (
+    <button type="button" aria-label={label} onClick={onOpen} className={`${sideButton} w-full`}>
+      <SkinPicture skin={skin} className="h-12 w-24" />
+      <Palette className="w-8 h-8 text-brass" />
     </button>
   );
 }

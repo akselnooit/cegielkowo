@@ -132,7 +132,7 @@ describe("the world around a village", () => {
     await trader("ala", 1);
     await trader("ola", 1);
     await signIn("ala");
-    const { neighbours } = (await (await GET()).json()) as { neighbours: Neighbour[] };
+    const { neighbours } = (await (await GET(new Request("http://localhost/api/world"))).json()) as { neighbours: Neighbour[] };
     expect(neighbours.map(({ slot }) => slot).sort()).toEqual([0, 2]);
     const text = JSON.stringify(neighbours);
     expect(text).not.toMatch(/owner|telegram|gold|wallet|seen/i);

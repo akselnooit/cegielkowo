@@ -50,7 +50,8 @@ export interface Point {
 
 export interface Snake {
   id: number;
-  kind: "player" | "rival" | "boss";
+  /** A friend is the snake of somebody else, who only passes by: no rule of this file ever meets one. */
+  kind: "player" | "rival" | "boss" | "friend";
   points: number;
   /** Head first. */
   links: Point[];
@@ -119,7 +120,14 @@ export interface RoundOptions {
   level: number;
   seed: number;
   upgrades?: SnakeUpgrades;
+  /** The number of the meadow: the rocks stand in the same places for everybody with the same one. */
+  course?: number;
+  /** Friends begin side by side, each at a place of their own from 0 to 2. */
+  place?: number;
 }
+
+/** From the middle of the meadow to where friends begin. */
+const STARTS = [0, -3.4, 3.4];
 
 /** Rivals get a little quicker from round to round, but never as quick as the player. */
 function rivalSpeed(level: number): number {
@@ -223,7 +231,7 @@ function pickPower(state: SnakeState): PowerId {
   return choice[Math.floor(state.random() * choice.length)];
 }
 
-function placeRocks(state: SnakeState): void {
+function placeRocks(state: SnakeState, random: () => number): void {
   // One rock per cell of a loose grid, with the middle left free for the start.
   const cells = [-17, -1, 16];
   for (const cx of cells) {
@@ -231,9 +239,9 @@ function placeRocks(state: SnakeState): void {
       if (cx === -1 && cz === -1) continue;
       state.rocks.push({
         id: state.nextId++,
-        x: cx + between(state, -3.5, 3.5),
-        z: cz + between(state, -3.5, 3.5),
-        radius: between(state, 1.5, 2),
+        x: cx - 3.5 + random() * 7,
+        z: cz - 3.5 + random() * 7,
+        radius: 1.5 + random() * 0.5,
         power: null,
         refill: 0,
       });
@@ -261,7 +269,7 @@ function addRival(state: SnakeState): void {
   );
 }
 
-export function createRound({ level, seed, upgrades = NO_SNAKE_UPGRADES }: RoundOptions): SnakeState {
+export function createRound({ level, seed, upgrades = NO_SNAKE_UPGRADES, course, place = 0 }: RoundOptions): SnakeState {
   const state = {
     level,
     status: "playing",
@@ -283,9 +291,9 @@ export function createRound({ level, seed, upgrades = NO_SNAKE_UPGRADES }: Round
     pending: [],
   } as Omit<SnakeState, "player"> as SnakeState;
   const points = SMALLEST_START + extraStartPoints(upgrades.start);
-  state.player = createSnake(state, "player", points, { x: 0, z: 0 });
+  state.player = createSnake(state, "player", points, { x: STARTS[place] ?? 0, z: 0 });
   state.player.heading = state.player.goal = -Math.PI / 2;
-  placeRocks(state);
+  placeRocks(state, course === undefined ? state.random : createRandom(course));
   for (let i = 0; i < FOOD_COUNT; i++) addFood(state);
   for (let i = 0; i < 6 + Math.min(level, 3); i++) addRival(state);
   return state;
@@ -324,7 +332,7 @@ export function applyPower(state: SnakeState, power: PowerId): boolean {
   return true;
 }
 
-function setPoints(snake: Snake, points: number): void {
+export function setPoints(snake: Snake, points: number): void {
   snake.points = Math.max(1, points);
   const count = linkCount(snake.points);
   if (snake.links.length > count) snake.links.length = count;
@@ -361,8 +369,12 @@ function moveSnake(state: SnakeState, snake: Snake, speed: number, turnRate: num
   const edge = FIELD - radius;
   head.x = Math.min(edge, Math.max(-edge, head.x));
   head.z = Math.min(edge, Math.max(-edge, head.z));
+  followHead(snake);
+}
 
-  const gap = radius * 1.05;
+/** Pulls the body after the head, every link as far behind the one before it as it was. */
+export function followHead(snake: Snake): void {
+  const gap = snakeRadius(snake) * 1.05;
   for (let i = 1; i < snake.links.length; i++) {
     const link = snake.links[i];
     const before = snake.links[i - 1];
@@ -423,6 +435,11 @@ function thinkRival(state: SnakeState, rival: Snake, dt: number): void {
   rival.chasing = Math.max(0, rival.chasing - rival.thinking);
   const food = nearest(head, state.foods, 14);
   rival.goal = food ? headingTo(head, food) : headingTo(head, { x: 0, z: 0 });
+}
+
+/** How fast the snake of the player is right now. */
+export function playerSpeed(state: SnakeState): number {
+  return PLAYER_SPEED * speedFactor(state.upgrades.speed) * (state.active.speed > 0 ? 1.6 : 1);
 }
 
 /** Whether nobody can eat the player right now. */
@@ -618,7 +635,7 @@ export function stepSnakes(state: SnakeState, dt: number): SnakeEvent[] {
   state.time += dt;
   for (const power of POWERS) state.active[power] = Math.max(0, state.active[power] - dt);
 
-  moveSnake(state, state.player, PLAYER_SPEED * speedFactor(state.upgrades.speed) * (state.active.speed > 0 ? 1.6 : 1), 6.5, dt);
+  moveSnake(state, state.player, playerSpeed(state), 6.5, dt);
   const hypnotised = state.active.hypnosis > 0;
   for (const rival of state.rivals) {
     if (hypnotised) {

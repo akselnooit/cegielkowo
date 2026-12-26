@@ -66,6 +66,8 @@ describe("moves from a request", () => {
       { game: "cars", action: "buy", upgrade: "money" },
       { game: "pets", action: "finish" },
       { game: "brickworks", action: "finish", bricks: MOST_BRICKS },
+      { game: "closet", action: "buy", skin: "snake-rainbow" },
+      { game: "closet", action: "wear", skin: "car-classic" },
     ];
     for (const move of moves) expect(parseMove(JSON.parse(JSON.stringify({ ...move, extra: 1 })))).toEqual(move);
   });
@@ -87,6 +89,8 @@ describe("moves from a request", () => {
       { game: "cars", action: "finish", metres: 1e9, collected: 0 },
       { game: "brickworks", action: "finish", bricks: MOST_BRICKS + 1 },
       { game: "brickworks", action: "finish", bricks: 0 },
+      { game: "closet", action: "buy", skin: "toString" },
+      { game: "closet", action: "sell", skin: "snake-rainbow" },
     ]) {
       expect(parseMove(move), JSON.stringify(move)).toBeNull();
     }

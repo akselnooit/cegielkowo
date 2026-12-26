@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { startGameLoop, STEP } from "@/components/shared/game-loop";
 import type { GameSounds } from "@/components/shared/game-sounds";
+import type { TogetherLink } from "@/components/shared/together-link";
 import { PetScene, type Touch } from "@/components/pets/pet-scene";
 import { pl } from "@/i18n/pl";
 import {
@@ -19,6 +20,7 @@ import {
   type PetKind,
   type PetYard,
 } from "@/lib/pet-care";
+import type { PetSight } from "@/lib/together";
 
 /** Parts of a job done by a tap, by holding for a second, and by rubbing once across the screen. */
 const TAP = { food: 0.2, bath: 0.06, dry: 0.06, trim: 0 };
@@ -71,11 +73,13 @@ function reportOf(yard: PetYard, tool: Need): PetReport | null {
 }
 
 export function PetStage({
+  link,
   sounds,
   requests,
   onReport,
   onCared,
 }: {
+  link: TogetherLink<"pets">;
   sounds: GameSounds;
   requests: PetRequests;
   onReport: (report: PetReport | null) => void;
@@ -148,7 +152,10 @@ export function PetStage({
           if (tool !== "trim") work(HOLD[tool] * dt + RUB[tool] * moved, 0);
           else if (moved > 0) work(0, SNIP_REACH);
         }
-        scene.draw(yard, tool, touch, dt);
+        const sight: PetSight = { pet: yard.chosen, tool: touch ? NEEDS.indexOf(tool) : null };
+        const { you } = link;
+        scene.draw(yard, tool, touch, dt, [...(you ? [{ ...you, who: 0, sight }] : []), ...link.others]);
+        link.show(sight);
       },
       afterFrame: () => {
         const report = reportOf(yard, tool);
@@ -211,7 +218,7 @@ export function PetStage({
       window.removeEventListener("pointercancel", release);
       scene.dispose();
     };
-  }, [sounds, requests]);
+  }, [link, sounds, requests]);
 
   return (
     <div

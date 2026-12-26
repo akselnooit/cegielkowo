@@ -17,6 +17,8 @@ export interface Home {
   wallet: Wallet;
   /** How the figure of the player looks, or null when it has never been dressed. */
   look: Look | null;
+  /** Gifts for friends who came, waiting to be opened. */
+  gifts: number;
   /** The clock of the server when this was read, in milliseconds. */
   now: number;
 }

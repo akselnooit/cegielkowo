@@ -27,7 +27,10 @@ async function listen() {
       text += decoder.decode(value);
       const parts = text.split("\n\n");
       text = parts.pop()!;
-      for (const part of parts) if (part.startsWith("data: ")) messages.push(JSON.parse(part.slice(6)));
+      for (const part of parts) {
+        const message = part.startsWith("data: ") ? (JSON.parse(part.slice(6)) as LiveMessage) : null;
+        if (message && message.type !== "here") messages.push(message);
+      }
     }
     return messages.shift()!;
   };

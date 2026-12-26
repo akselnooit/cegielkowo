@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { CarScene } from "@/components/cars/car-scene";
 import { STEP, startGameLoop } from "@/components/shared/game-loop";
 import type { GameSounds } from "@/components/shared/game-sounds";
+import type { TogetherLink } from "@/components/shared/together-link";
 import { pl } from "@/i18n/pl";
 import {
   createRide,
@@ -14,6 +15,8 @@ import {
   type CarRide,
   type RideOptions,
 } from "@/lib/car-game";
+import type { CarSkin } from "@/lib/skins";
+import type { CarSight } from "@/lib/together";
 
 export interface RideReport {
   /** The car is still in the slingshot and nobody is pulling it. */
@@ -30,18 +33,41 @@ export function reportOf(ride: CarRide): RideReport {
   };
 }
 
+/** A ride as the friends on the same road see it. */
+function sightOf(ride: CarRide, course: number, moving: boolean): CarSight {
+  const { distance: at, x, slide, pull } = ride;
+  const [isWaiting, isOver] = [ride.status === "waiting", isRideOver(ride)];
+  return {
+    course,
+    at,
+    x: Math.min(20, Math.max(-20, x)),
+    speed: moving && !isWaiting && !isOver ? ride.speed : 0,
+    slide: isOver ? 0 : slide,
+    pull: isWaiting ? pull : 0,
+    state: isOver ? "over" : isWaiting ? "waiting" : "rolling",
+    car: ride.upgrades.car,
+  };
+}
+
 const TURN_KEYS: Record<string, -1 | 1> = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 };
 const SLING_KEYS = new Set(["Space", "ArrowDown", "KeyS"]);
 
 /** The road of the car game: draws one ride, reads touches and keys, and reports how far the car got. */
 export function CarStage({
   options,
+  course,
+  skin,
+  link,
   running,
   sounds,
   onReport,
   onEnd,
 }: {
   options: RideOptions;
+  /** The number of the ride, the same for friends who drive through the same place. */
+  course: number;
+  skin: CarSkin;
+  link: TogetherLink<"cars">;
   running: boolean;
   sounds: GameSounds;
   onReport: (report: RideReport) => void;
@@ -66,7 +92,7 @@ export function CarStage({
     const ride = createRide(options);
     let scene: CarScene;
     try {
-      scene = new CarScene(canvas, labels, ride);
+      scene = new CarScene(canvas, labels, ride, skin);
     } catch {
       const notice = requestAnimationFrame(() => setFailed(true));
       return () => cancelAnimationFrame(notice);
@@ -83,7 +109,10 @@ export function CarStage({
         return stepRide(ride, STEP);
       },
       over: () => isRideOver(ride),
-      draw: (events, dt) => scene.draw(ride, events, dt),
+      draw: (events, dt) => {
+        scene.draw(ride, events, dt, link.others);
+        link.show(sightOf(ride, course, live.current.running));
+      },
       afterFrame: (events) => {
         sounds.play(events);
         const current = reportOf(ride);
@@ -171,7 +200,7 @@ export function CarStage({
       window.removeEventListener("blur", forget);
       scene.dispose();
     };
-  }, [options, sounds]);
+  }, [options, course, skin, link, sounds]);
 
   return (
     <div ref={stageRef} className="absolute inset-0 touch-none overflow-hidden">

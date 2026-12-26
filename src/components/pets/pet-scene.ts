@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { LabelLayer, Sparks } from "@/components/shared/effects";
 import { PartBatch } from "@/components/shared/part-batch";
+import { Carers, type Carer, type CarerView } from "@/components/pets/carers";
 import { PetKit, PetModel } from "@/components/pets/pet-model";
 import {
   NEEDS,
@@ -43,6 +44,7 @@ export class PetScene {
   private readonly sparks: Sparks;
   private readonly kit = new PetKit();
   private readonly models: PetModel[];
+  private readonly carers: Carers;
   private readonly disposables: { dispose(): void }[] = [];
   private readonly eye = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
@@ -74,6 +76,13 @@ export class PetScene {
     this.sparks = this.keep(new Sparks(this.scene));
     this.models = yard.pets.map((pet) => new PetModel(this.kit, pet.id, pet.kind));
     for (const model of this.models) this.scene.add(model.group);
+    this.carers = this.keep(new Carers(this.scene));
+  }
+
+  /** Where somebody stands who has not chosen a pet yet: between the pets, where nobody covers their wishes. */
+  private idleAt(place: number): { x: number; z: number } {
+    const front = Math.max(...this.models.map((model) => model.group.position.z));
+    return this.aspect < 1 ? { x: 0, z: front - 1.6 - place * 4.5 } : { x: [0, -3.3, 3.3][place] ?? 0, z: front - 1.6 };
   }
 
   private keep<T extends { dispose(): void }>(item: T): T {
@@ -234,8 +243,24 @@ export class PetScene {
     }
   }
 
-  private drawLabels(yard: PetYard, tool: Need, touch: Touch | null, dt: number): void {
+  /** The names of friends, and a heart now and then over whoever is busy with a pet. */
+  private drawCarers(carers: readonly CarerView[]): void {
+    for (const { who, name, x, y, z, isBusy } of carers) {
+      // The player knows their own name.
+      if (who === 0) continue;
+      const at = this.labels.project(x, y, z);
+      const fitted = this.labels.fitted(name, 116, Math.min(16, Math.max(11, at.scale * 0.24)), 10);
+      this.labels.write(fitted.text, at, fitted.size, "#ffffff", "rgba(59, 111, 176, 0.95)");
+      const beat = (this.clock * 0.9 + who * 0.4) % 1;
+      if (isBusy && beat < 0.7) {
+        this.labels.write("♥", { x: at.x, y: at.y - 18 - beat * 22 }, 22, "#d9607e", null);
+      }
+    }
+  }
+
+  private drawLabels(yard: PetYard, tool: Need, touch: Touch | null, carers: readonly CarerView[], dt: number): void {
     this.labels.begin();
+    this.drawCarers(carers);
     const chosen = chosenPet(yard);
     if (!chosen) {
       for (const pet of yard.pets) {
@@ -253,7 +278,8 @@ export class PetScene {
     this.labels.drawFloats(dt);
   }
 
-  draw(yard: PetYard, tool: Need, touch: Touch | null, dt: number): void {
+  /** One picture of the meadow. `carers` are the player and the friends beside them. */
+  draw(yard: PetYard, tool: Need, touch: Touch | null, dt: number, carers: readonly Carer[] = []): void {
     this.clock += dt;
     this.heartIn = Math.max(0, this.heartIn - dt);
     const { eye, look } = this.view(yard);
@@ -270,9 +296,17 @@ export class PetScene {
       model.group.visible = yard.chosen === null || close;
       model.update(pet, this.clock, dt, close);
     }
+    const figures = this.carers.draw(
+      carers,
+      yard.chosen,
+      (pet) => this.models[pet].group.position,
+      (place) => this.idleAt(place),
+      this.clock,
+      dt
+    );
     this.sparks.draw(dt);
     this.renderer.render(this.scene, this.camera);
-    this.drawLabels(yard, tool, touch, dt);
+    this.drawLabels(yard, tool, touch, figures, dt);
   }
 
   dispose(): void {

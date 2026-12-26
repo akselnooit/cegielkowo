@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { BrickWall, Check, House, PawPrint, X } from "lucide-react";
+import { MateFaces } from "@/components/shared/mates";
 import { useGameSurface } from "@/components/shared/use-game-surface";
 import { useGames, type Player } from "@/components/shared/use-games";
 import { usePresence } from "@/components/shared/use-presence";
 import { useSounds } from "@/components/shared/use-sounds";
+import { useTogether } from "@/components/shared/use-together";
 import { toolPicture } from "@/components/pets/pet-scene";
 import { PetRequests, PetStage, type PetReport } from "@/components/pets/pet-stage";
 import { pl } from "@/i18n/pl";
@@ -24,6 +26,7 @@ export function PetGameView({ player }: { player: Player }) {
   const [report, setReport] = useState<PetReport | null>(null);
   const { sounds } = useSounds();
   const [requests] = useState(() => new PetRequests());
+  const { link, mates } = useTogether("pets");
   useGameSurface();
   usePresence();
 
@@ -33,7 +36,7 @@ export function PetGameView({ player }: { player: Player }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-paper text-ink">
-      <PetStage sounds={sounds} requests={requests} onReport={setReport} onCared={pay} />
+      <PetStage link={link} sounds={sounds} requests={requests} onReport={setReport} onCared={pay} />
 
       <header className="absolute inset-x-0 top-0 z-10 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] flex items-start justify-between pointer-events-none">
         <Link
@@ -45,6 +48,7 @@ export function PetGameView({ player }: { player: Player }) {
           <BrickWall className="w-6 h-6 text-terracotta" />
           {wallet.bricks}
         </Link>
+        <MateFaces mates={mates} />
         {report ? (
           <button
             type="button"

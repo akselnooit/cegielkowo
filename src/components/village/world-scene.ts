@@ -62,6 +62,9 @@ const WAGON_LENGTH = 3.4;
 const FIGURE_PIXELS = 24;
 /** Names of others are shown up to this distance on foot. */
 const NAME_DISTANCE = 45;
+/** For so many seconds the eye stays on somebody whom the player wants to see. */
+const SPOT_SECONDS = 6;
+const SPOT_DISTANCE = 20;
 
 /** What the creatures think of in front of a building. */
 const THOUGHTS: Record<BuildingId, string> = {
@@ -144,6 +147,8 @@ export class WorldScene {
   /** The middle of the stick under the finger, while there is one. */
   stickAt: { x: number; y: number } | null = null;
   private readonly walls = new Map<string, Obstacle[]>();
+  /** Somebody on foot whom the eye follows for a moment. */
+  private spotted: { who: number; left: number } | null = null;
 
   constructor(canvas: HTMLCanvasElement, labelCanvas: HTMLCanvasElement) {
     this.labels = new LabelLayer(labelCanvas, this.view.camera);
@@ -266,16 +271,39 @@ export class WorldScene {
   // Moving around ----------------------------------------------------------------------------------------
 
   goHome(): void {
+    this.forgetSpotted();
     this.view.flyTo(this.ownMiddle, this.view.villageDistance * 0.8);
   }
 
   visit(id: number): void {
+    this.forgetSpotted();
     const settlement = this.settlements.find((item) => item.id === id);
     if (settlement) this.view.flyTo(settlement.middle, this.view.villageDistance * 0.7);
   }
 
+  /** Flies to somebody on foot and stays with them for a moment. False when they are not there any more. */
+  spot(who: number, others: readonly Figure[]): boolean {
+    if (!others.some((other) => other.who === who)) return false;
+    this.spotted = { who, left: SPOT_SECONDS };
+    return true;
+  }
+
+  /** The player looks around by themselves again. */
+  forgetSpotted(): void {
+    this.spotted = null;
+  }
+
+  private followSpotted(others: readonly Figure[], dt: number): void {
+    if (!this.spotted) return;
+    const figure = others.find(({ who }) => who === this.spotted!.who);
+    this.spotted.left -= dt;
+    if (figure && this.spotted.left > 0) this.view.flyTo(figure, SPOT_DISTANCE);
+    else this.spotted = null;
+  }
+
   /** Rises until the neighbours are in sight. */
   openMap(): void {
+    this.forgetSpotted();
     const { x, z } = this.ownMiddle;
     this.view.flyTo({ x, z }, Math.max(this.view.villageDistance * 2.4, this.view.farthest * 0.45));
   }
@@ -288,6 +316,12 @@ export class WorldScene {
     // On the quiet path beside the main one, because there the wagons drive.
     this.walker = new Walker({ x: x - MAIN_PATH, z: z + MAIN_PATH + PLOT_GAP * 1.3, heading: Math.PI }, name, look);
     this.sky.show(true);
+  }
+
+  /** For the buttons: comes closer or goes farther away. */
+  glide(factor: number): void {
+    this.forgetSpotted();
+    this.view.glide(factor);
   }
 
   endWalk(): void {
@@ -549,6 +583,9 @@ export class WorldScene {
       const { x: midX, z: midZ } = this.view.view;
       const isNear = !this.walker || Math.hypot(x - midX, z - midZ) < NAME_DISTANCE;
       if (!own && isNear) this.labels.write(name, at, letters, "#1c1b19", "rgba(255, 255, 255, 0.85)");
+      if (this.spotted?.who === who) {
+        this.labels.write("👇", { x: at.x, y: at.y - 40 - Math.abs(Math.sin(this.clock * 4)) * 14 }, 38, "#1c1b19", null);
+      }
       if (!emote) continue;
       const big = Math.min(own ? 44 : 54, Math.max(28, at.scale * 0.62));
       const y = at.y - (own || !isNear ? big * 0.5 : letters + big * 0.75) + Math.sin(this.clock * 7) * 2;
@@ -559,6 +596,7 @@ export class WorldScene {
   /** One picture of the world. `now` is the clock of the server, `others` is everybody else on foot. */
   draw(bricks: number, dt: number, now: number, others: readonly Figure[] = []): void {
     this.clock += dt;
+    this.followSpotted(others, dt);
     if (this.walker) this.walk(this.walker, dt);
     else this.view.update(dt);
     const models = this.arrange();

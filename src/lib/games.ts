@@ -27,6 +27,7 @@ import {
   type SnakeResult,
 } from "@/lib/snake-progress";
 import { SNAKE_UPGRADES, type SnakeUpgradeId } from "@/lib/snake-upgrades";
+import { FIRST_CLOSET, buySkin, isSkinId, parseCloset, wearSkin, type Closet, type SkinId } from "@/lib/skins";
 import { countOr, fieldsOf, isCount } from "@/lib/values";
 import { EMPTY_WALLET, ROUND_BRICKS, addReward, type Reward, type Wallet } from "@/lib/wallet";
 
@@ -35,6 +36,8 @@ export interface GameState {
   creatures: LaneProgress;
   snakes: SnakeProgress;
   cars: CarProgress;
+  /** How the snake, the car and the soldiers look, and what else was bought. */
+  closet: Closet;
 }
 
 export const FIRST_GAME_STATE: GameState = {
@@ -42,6 +45,7 @@ export const FIRST_GAME_STATE: GameState = {
   creatures: FIRST_LANE_PROGRESS,
   snakes: FIRST_SNAKE_PROGRESS,
   cars: FIRST_CAR_PROGRESS,
+  closet: FIRST_CLOSET,
 };
 
 export function parseGameState(value: unknown): GameState {
@@ -52,6 +56,7 @@ export function parseGameState(value: unknown): GameState {
     creatures: parseLaneProgress(data.creatures),
     snakes: parseSnakeProgress(data.snakes),
     cars: parseCarProgress(data.cars),
+    closet: parseCloset(data.closet),
   };
 }
 
@@ -65,7 +70,8 @@ export type GameMove =
   | { game: "cars"; action: "finish"; metres: number; collected: number }
   | { game: "cars"; action: "buy"; upgrade: CarUpgradeId }
   | { game: "pets"; action: "finish" }
-  | { game: "brickworks"; action: "finish"; bricks: number };
+  | { game: "brickworks"; action: "finish"; bricks: number }
+  | { game: "closet"; action: "buy" | "wear"; skin: SkinId };
 
 /** Far above anything that can be reached by playing; only nonsense is refused. */
 const HIGHEST_LEVEL = 10_000;
@@ -127,6 +133,9 @@ export function parseMove(value: unknown): GameMove | null {
   if (game === "brickworks" && action === "finish" && isCount(data.bricks, 1, MOST_BRICKS)) {
     return { game, action, bricks: data.bricks };
   }
+  if (game === "closet" && (action === "buy" || action === "wear") && isSkinId(data.skin)) {
+    return { game, action, skin: data.skin };
+  }
   return null;
 }
 
@@ -138,6 +147,15 @@ export function applyMove(state: GameState, move: GameMove): { state: GameState;
   });
   if (move.game === "pets") return paid({ gold: 0, bricks: ROUND_BRICKS });
   if (move.game === "brickworks") return paid({ gold: 0, bricks: move.bricks });
+
+  if (move.game === "closet") {
+    if (move.action === "buy") {
+      const bought = buySkin(state.closet, state.wallet, move.skin);
+      return bought && { state: { ...state, ...bought }, reward: EMPTY_WALLET };
+    }
+    const closet = wearSkin(state.closet, move.skin);
+    return closet && { state: { ...state, closet }, reward: EMPTY_WALLET };
+  }
 
   if (move.game === "cars") {
     if (move.action === "buy") {

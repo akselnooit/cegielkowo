@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LOOK_CHOICES, LOOK_PARTS, changedLook, parseLook, randomLook } from "@/lib/avatar";
+import { ALL_CHOICES, LOOK_CHOICES, LOOK_PARTS, changedLook, parseLook, randomLook } from "@/lib/avatar";
 import { ACTS, ACT_SECONDS, EMOTES, canWalkDuring, poseAt, type ActId, type Pose } from "@/lib/avatar-moves";
 
 const numbersOf = ({ lift, roll, spin, lean, arms, legs }: Pose) => [
@@ -30,7 +30,7 @@ describe("the look of a figure", () => {
     const look = randomLook(1);
     for (const part of LOOK_PARTS) {
       let next = look;
-      for (let i = 0; i < LOOK_CHOICES[part]; i++) next = changedLook(next, part, 1);
+      for (let i = 0; i < ALL_CHOICES[part]; i++) next = changedLook(next, part, 1);
       expect(next).toEqual(look);
       expect(changedLook(changedLook(look, part, -1), part, 1)).toEqual(look);
     }

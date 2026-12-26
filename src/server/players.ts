@@ -15,12 +15,13 @@ const ownColumns = {
   creatures: players.creatures,
   snakes: players.snakes,
   cars: players.cars,
+  closet: players.closet,
 };
 
 type OwnRow = { [Key in keyof typeof ownColumns]: unknown };
 
-function stateOf({ gold, bricks, creatures, snakes, cars }: OwnRow): GameState {
-  return parseGameState({ wallet: { gold, bricks }, creatures, snakes, cars });
+function stateOf({ gold, bricks, ...games }: OwnRow): GameState {
+  return parseGameState({ wallet: { gold, bricks }, ...games });
 }
 
 export async function gamesOf(playerId: number): Promise<GameState> {
@@ -36,8 +37,8 @@ export async function lockedState(tx: Executor, playerId: number): Promise<GameS
 }
 
 export async function saveState(tx: Executor, playerId: number, state: GameState): Promise<void> {
-  const { wallet, creatures, snakes, cars } = state;
-  await tx.update(players).set({ ...wallet, creatures, snakes, cars }).where(eq(players.id, playerId));
+  const { wallet, ...games } = state;
+  await tx.update(players).set({ ...wallet, ...games }).where(eq(players.id, playerId));
 }
 
 /**

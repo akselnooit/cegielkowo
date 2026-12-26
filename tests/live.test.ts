@@ -12,7 +12,10 @@ afterEach(() => void vi.useRealTimers());
 /** A device in the world, with everything it has heard. */
 function device(world: LiveWorld, playerId: number) {
   const heard: LiveMessage[] = [];
-  const seat = world.join(playerId, visitor(playerId), (message) => heard.push(message))!;
+  const seat = world.join(playerId, visitor(playerId), (message) => {
+    // The list of those who play comes on its own time and has its own tests.
+    if (message.type !== "here") heard.push(message);
+  })!;
   const hello = heard[0] as Extract<LiveMessage, { type: "hello" }>;
   return {
     ...seat,

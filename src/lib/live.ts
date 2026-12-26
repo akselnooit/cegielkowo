@@ -2,6 +2,7 @@
 
 import { EMOTES, isAct, type ActId } from "@/lib/avatar-moves";
 import type { Look } from "@/lib/avatar";
+import type { TogetherGame } from "@/lib/together";
 import { fieldsOf, isCount } from "@/lib/values";
 
 /** Where somebody is, where they look and how fast they walk. */
@@ -22,13 +23,28 @@ export interface Person {
   step: Step;
 }
 
+/** Somebody who plays right now, wherever that is, for the list beside the map. */
+export interface Present {
+  village: number;
+  name: string;
+  look: Look;
+  /** On foot in the world, looking at it from above, or in a game. */
+  doing: "walking" | "looking" | TogetherGame;
+  /** The number of the figure for those on foot. */
+  who: number | null;
+}
+
+/** The list ends here; the number of players goes on. */
+export const MOST_HERE = 30;
+
 export type LiveMessage =
   | { type: "hello"; seat: string; you: number; people: Person[] }
   | { type: "joined"; person: Person }
   | { type: "steps"; steps: [who: number, step: Step][] }
   | { type: "act"; who: number; act: ActId }
   | { type: "emote"; who: number; emote: number }
-  | { type: "left"; who: number };
+  | { type: "left"; who: number }
+  | { type: "here"; count: number; here: Present[] };
 
 export type LiveWord = { step: Step } | { act: ActId } | { emote: number } | { leave: true };
 

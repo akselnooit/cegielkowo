@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { GiftPanel, InviteSheet } from "@/components/people/friends";
 import { LiveLink } from "@/components/people/live-link";
 import { WalkControls } from "@/components/people/walk-controls";
 import type { Stick } from "@/components/people/walker";
 import { Wardrobe } from "@/components/people/wardrobe";
 import { watchStick } from "@/components/people/watch-stick";
+import { WhoPlaysButton, WhoPlaysList, WhoPlaysSheet, type Playing } from "@/components/people/who-plays";
 import { ask } from "@/components/shared/ask";
 import { startGameLoop } from "@/components/shared/game-loop";
 import { useGameSurface } from "@/components/shared/use-game-surface";
@@ -21,19 +23,21 @@ import { STICK_RADIUS, WorldScene, type Touched } from "@/components/village/wor
 import { pl } from "@/i18n/pl";
 import { randomLook, type Look } from "@/lib/avatar";
 import type { ActId } from "@/lib/avatar-moves";
+import type { Present } from "@/lib/live";
 import { WORTH_COLLECTING, floorOf, freePlot, resourceOf, siteAt, type BuildingId } from "@/lib/village";
 import type { Home, Neighbour } from "@/lib/world-view";
 
 type VillageOrder =
   | { action: "build"; plot: number; building: BuildingId }
   | { action: "lay"; plot: number; bricks: number }
-  | { action: "collect"; plot: number };
+  | { action: "collect"; plot: number }
+  | { action: "unwrap" };
 
 /** What lies open over the world. */
 type Open =
   | { what: "picker" | "card" | "brickworks"; plot: number }
   | { what: "village"; id: number }
-  | { what: "home" }
+  | { what: "home" | "players" | "invite" }
   /** `enter` is the village to walk into afterwards, or null when already on foot. */
   | { what: "wardrobe"; enter: number | null }
   | null;
@@ -45,7 +49,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   const { wallet } = games;
   const { sounds } = useSounds();
   const [home, setHome] = useState(firstHome);
-  const [neighbours, setNeighbours] = useWorld();
+  const [neighbours, setNeighbours, findVillage] = useWorld();
   const [open, setOpen] = useState<Open>(null);
   const [online, setOnline] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -54,6 +58,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   const [inMarket, setInMarket] = useState(0);
   const [walking, setWalking] = useState(false);
   const [visitors, setVisitors] = useState(0);
+  const [playing, setPlaying] = useState<Playing>({ here: [], count: 1 });
   const [link] = useState(() => new LiveLink());
   const busy = useRef(false);
   const clockGap = useRef(0);
@@ -86,6 +91,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   });
 
   useEffect(() => {
+    link.listen((here, count) => setPlaying({ here, count }));
     // The line is open only while somebody looks, which is kinder to the battery.
     const follow = () => (document.visibilityState === "visible" ? link.open() : link.close());
     follow();
@@ -137,8 +143,16 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
         const touched = scene.walker ? null : scene.touchedAt(x, y);
         if (touched) live.current.touch?.(touched);
       },
-      pan: (from, to) => scene.walker || scene.view.pan(from, to),
-      zoom: (factor, x, y) => scene.walker || scene.view.zoomAt(factor, x, y),
+      pan: (from, to) => {
+        if (scene.walker) return;
+        scene.forgetSpotted();
+        scene.view.pan(from, to);
+      },
+      zoom: (factor, x, y) => {
+        if (scene.walker) return;
+        scene.forgetSpotted();
+        scene.view.zoomAt(factor, x, y);
+      },
     });
     return () => {
       stop();
@@ -222,6 +236,29 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
     sceneRef.current?.openMap();
   }
 
+  /** Shows where somebody is: their figure if they are on foot, and otherwise their village. */
+  async function showPlayer({ who, village }: Present) {
+    sounds.unlock();
+    setOpen(null);
+    if (walking) rise();
+    const scene = sceneRef.current;
+    if (!scene) return;
+    if (village === home.id) {
+      scene.goHome();
+      return;
+    }
+    if (who !== null && scene.spot(who, link.figures(0))) return;
+    if (!neighbours.some(({ id }) => id === village)) scene.show(home, await findVillage(village));
+    scene.visit(village);
+  }
+
+  async function unwrap() {
+    const change = await send({ action: "unwrap" });
+    if (!change || change.amount === 0) return;
+    sounds.unlock();
+    sounds.play([{ type: "won" }]);
+  }
+
   function openMap() {
     setOpen(null);
     sceneRef.current?.openMap();
@@ -241,12 +278,13 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
 
   async function dress(look: Look, id: number | null) {
     setOpen(null);
+    // A hat bought a moment ago has to be there before it can be put on.
+    await arrive();
     const answer = await ask("/api/village", { action: "dress", look });
     if (answer.ok) receive(answer.data.home as Home);
     else sounds.play([{ type: "caught" }]);
     // The others learn about the new clothes when the line opens again.
-    link.close();
-    link.open();
+    link.reopen();
     const walker = sceneRef.current?.walker;
     if (walker) walker.look = look;
     if (id !== null) enter(id, look);
@@ -344,11 +382,29 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
             onMap={openMap}
             onHome={() => sceneRef.current?.goHome()}
             onEnter={() => enter(visitors > 0 ? home.id : (looking ?? home.id))}
-            onZoom={(factor) => sceneRef.current?.view.glide(factor)}
+            onZoom={(factor) => sceneRef.current?.glide(factor)}
           />
         </>
       )}
 
+      <WhoPlaysButton count={playing.count} onOpen={() => setOpen({ what: "players" })} />
+      <WhoPlaysList
+        {...playing}
+        own={home.id}
+        onShow={(person) => void showPlayer(person)}
+        onInvite={() => setOpen({ what: "invite" })}
+      />
+
+      {open?.what === "players" && (
+        <WhoPlaysSheet
+          {...playing}
+          own={home.id}
+          onShow={(person) => void showPlayer(person)}
+          onInvite={() => setOpen({ what: "invite" })}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open?.what === "invite" && <InviteSheet onClose={() => setOpen(null)} />}
       {open?.what === "picker" && (
         <BuildingPicker
           village={home.village}
@@ -398,6 +454,13 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
       {open?.what === "wardrobe" && (
         <Wardrobe
           look={home.look ?? randomLook(home.id)}
+          closet={games.closet}
+          gold={wallet.gold}
+          onBuy={(hat) => {
+            const done = play({ game: "closet", action: "buy", skin: hat });
+            if (done) sounds.play([{ type: "freed" }]);
+            return done !== null;
+          }}
           onClose={() => setOpen(null)}
           onDone={(look) => void dress(look, open.enter)}
         />
@@ -412,6 +475,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
           }}
         />
       )}
+      {home.gifts > 0 && open?.what !== "brickworks" && <GiftPanel gifts={home.gifts} onOpen={() => void unwrap()} />}
     </div>
   );
 }

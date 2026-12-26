@@ -22,6 +22,13 @@
       "when": 1798286726709,
       "tag": "0002_no_move_ins",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798292399140,
+      "tag": "0003_closet_and_friends",
+      "breakpoints": true
     }
   ]
 }

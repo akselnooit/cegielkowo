@@ -58,8 +58,8 @@ export function SkyControls({
   const text = pl.game.village;
   return (
     <>
-      <header className="absolute inset-x-0 top-0 z-10 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] flex flex-wrap items-start justify-between gap-2 pointer-events-none">
-        <span className={`${pill} h-12 px-4 rounded-full gap-3 text-2xl font-semibold tabular-nums`}>
+      <header className="absolute inset-x-0 top-0 z-10 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] flex items-start justify-between gap-2 pointer-events-none">
+        <span className={`${pill} shrink-0 h-12 px-4 rounded-full gap-3 text-2xl font-semibold tabular-nums`}>
           <span className="inline-flex items-center gap-2" aria-label={`${pl.game.bricks}: ${wallet.bricks}`}>
             <BrickWall className="w-7 h-7 text-terracotta" />
             {wallet.bricks}
@@ -73,7 +73,7 @@ export function SkyControls({
           <span
             role="status"
             aria-label={text.offline}
-            className="w-12 h-12 rounded-full bg-terracotta text-paper inline-flex items-center justify-center"
+            className="w-12 h-12 shrink-0 rounded-full bg-terracotta text-paper inline-flex items-center justify-center"
           >
             <CloudOff className="w-7 h-7" />
           </span>
@@ -83,7 +83,7 @@ export function SkyControls({
             type="button"
             aria-label={atHome ? `${pl.world.rename}: ${place}` : place}
             onClick={onPlace}
-            className={`${pill} pointer-events-auto h-12 max-w-[60%] px-4 rounded-full gap-2 text-lg font-semibold`}
+            className={`${pill} pointer-events-auto h-12 min-w-0 px-4 rounded-full gap-2 text-lg font-semibold`}
           >
             <span className="truncate">{place}</span>
             {atHome && <Pencil className="w-5 h-5 shrink-0 text-ink-subtle" />}

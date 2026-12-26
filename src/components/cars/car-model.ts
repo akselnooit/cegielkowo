@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { Part, put, type Hue } from "@/components/village/building-parts";
+import { CAR_PAINTS, type CarExtra } from "@/components/skins/skin-paints";
 import { ROAD_HALF } from "@/lib/car-game";
+import type { CarSkin } from "@/lib/skins";
 
 const QUARTER = Math.PI / 2;
 /** After so many steps of an upgrade the car or the slingshot looks different. */
@@ -25,9 +27,10 @@ export class CarModel {
   readonly fiery: boolean;
   private readonly wheels: THREE.Object3D[] = [];
 
-  constructor(owned: number) {
+  constructor(owned: number, skin: CarSkin) {
     const look = lookOf(owned);
-    const body = CAR_HUES[look % CAR_HUES.length];
+    const paint = CAR_PAINTS[skin];
+    const body = paint.body ?? CAR_HUES[look % CAR_HUES.length];
     const { group } = this;
     this.fiery = look >= 2;
     put(group, "box", body, [0, 0.66, 0], [1.66, 0.46, 3.1]);
@@ -52,6 +55,57 @@ export class CarModel {
     if (look >= 2) {
       for (const side of [-0.42, 0.42]) {
         put(group, "cylinder", "stone", [side, 0.46, 1.95], [0.26, 0.5, 0.26], [QUARTER, 0, 0]);
+      }
+    }
+    if (paint.extra) this.decorate(paint.extra, paint.second);
+  }
+
+  /** What makes a bought car special. The driver sits in the middle, so there it stays free. */
+  private decorate(extra: CarExtra, second: Hue): void {
+    const { group } = this;
+    const sides = [-1, 1];
+    if (extra === "dots") {
+      for (const side of sides) {
+        for (const [z, y] of [[-1.1, 0.72], [0, 0.62], [1.1, 0.74]]) put(group, "ball", second, [side * 0.82, y, z], [0.12, 0.34, 0.42]);
+        put(group, "ball", second, [side * 0.38, 0.92, -1.3], [0.36, 0.12, 0.4]);
+        put(group, "cylinder", second, [side * 0.3, 1.2, -1.75], [0.05, 0.6, 0.05], [-0.5, 0, 0]);
+        put(group, "ball", second, [side * 0.3, 1.46, -1.9], [0.16, 0.16, 0.16]);
+      }
+    } else if (extra === "taxi") {
+      for (const side of sides) {
+        for (let i = 0; i < 6; i++) {
+          put(group, "box", i % 2 ? "white" : second, [side * 0.84, 0.76, -1.15 + i * 0.44], [0.04, 0.2, 0.42]);
+        }
+      }
+      put(group, "box", "white", [0, 1.62, 1.05], [0.9, 0.3, 0.26]);
+      put(group, "box", second, [0, 1.62, 1.19], [0.6, 0.12, 0.04]);
+    } else if (extra === "police") {
+      for (const side of sides) put(group, "box", second, [side * 0.835, 0.68, 0], [0.04, 0.4, 1.7]);
+      put(group, "box", second, [0, 0.9, -1.1], [1.1, 0.05, 0.9]);
+      put(group, "box", "red", [-0.3, 1.58, 1.05], [0.5, 0.22, 0.24]);
+      put(group, "box", "water", [0.3, 1.58, 1.05], [0.5, 0.22, 0.24]);
+    } else if (extra === "ladder") {
+      for (const side of sides) put(group, "box", second, [side * 0.92, 1.02, 0.2], [0.08, 0.08, 2.9]);
+      for (const side of sides) {
+        for (let i = 0; i < 6; i++) put(group, "box", second, [side * 0.92, 0.86, -1.05 + i * 0.5], [0.06, 0.32, 0.07]);
+      }
+      put(group, "ball", "water", [0, 1.62, 1.05], [0.34, 0.34, 0.34]);
+    } else if (extra === "horn") {
+      put(group, "cone", "gold", [0, 1.28, -1.55], [0.3, 0.95, 0.3], [-0.45, 0, 0]);
+      for (const side of sides) put(group, "cone", second, [side * 0.48, 1.12, -1.2], [0.3, 0.5, 0.2]);
+      const mane: Hue[] = ["violet", "water", "gold", "pink"];
+      mane.forEach((hue, i) => put(group, "ball", hue, [0, 1.06 - i * 0.14, 1.75 + i * 0.22], [0.42, 0.5, 0.42]));
+    } else if (extra === "fins") {
+      put(group, "cone", second, [0, 0.68, -2.15], [1.15, 1, 1.15], [-QUARTER, 0, 0]);
+      for (const side of sides) put(group, "box", second, [side * 0.8, 1.15, 1.45], [0.12, 0.95, 0.85], [-0.35, 0, 0]);
+      put(group, "cylinder", "stone", [0, 0.62, 2.05], [0.85, 0.4, 0.85], [QUARTER, 0, 0]);
+      put(group, "ball", "orange", [0, 0.62, 2.25], [0.62, 0.62, 0.5]);
+    } else {
+      for (const side of sides) put(group, "box", second, [side * 0.84, 0.72, 0], [0.04, 0.1, 2.6]);
+      put(group, "cylinder", "orange", [0, 1.02, -1.35], [0.62, 0.16, 0.62]);
+      for (let i = 0; i < 5; i++) {
+        const angle = (i * Math.PI * 2) / 5;
+        put(group, "cone", "orange", [Math.sin(angle) * 0.24, 1.22, -1.35 + Math.cos(angle) * 0.24], [0.17, 0.32, 0.17]);
       }
     }
   }

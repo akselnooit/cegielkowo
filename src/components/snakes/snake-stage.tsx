@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { STEP, startGameLoop } from "@/components/shared/game-loop";
 import type { GameSounds } from "@/components/shared/game-sounds";
+import type { TogetherLink } from "@/components/shared/together-link";
 import { SnakeScene } from "@/components/snakes/snake-scene";
 import { pl } from "@/i18n/pl";
 import {
@@ -12,12 +13,16 @@ import {
   applyPower,
   canUsePower,
   createRound,
+  headOf,
+  playerSpeed,
   readyForBoss,
   stepSnakes,
   type PowerId,
   type RoundOptions,
   type SnakeState,
 } from "@/lib/snake-game";
+import type { SnakeSkin } from "@/lib/skins";
+import type { SnakeSight } from "@/lib/together";
 
 export interface PowerReport {
   held: number;
@@ -68,6 +73,13 @@ export function reportOf(state: SnakeState): SnakeReport {
   };
 }
 
+/** A round as the friends beside the player see it. */
+function sightOf(state: SnakeState, course: number, moving: boolean): SnakeSight {
+  const { x, z } = headOf(state.player);
+  const { heading, points } = state.player;
+  return { course, x, z, heading, speed: moving ? playerSpeed(state) : 0, points };
+}
+
 const DIRECTION_KEYS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   KeyA: [-1, 0],
@@ -82,13 +94,17 @@ const DIRECTION_KEYS: Record<string, [number, number]> = {
 /** The meadow of the snake game: draws one round, reads touches and keys, and reports how it goes. */
 export function SnakeStage({
   options,
+  skin,
+  link,
   running,
   sounds,
   powers,
   onReport,
   onEnd,
 }: {
-  options: RoundOptions;
+  options: RoundOptions & { course: number };
+  skin: SnakeSkin;
+  link: TogetherLink<"snakes">;
   running: boolean;
   sounds: GameSounds;
   powers: PowerQueue;
@@ -114,7 +130,7 @@ export function SnakeStage({
     const game = createRound(options);
     let scene: SnakeScene;
     try {
-      scene = new SnakeScene(canvas, labels, game);
+      scene = new SnakeScene(canvas, labels, game, skin);
     } catch {
       const notice = requestAnimationFrame(() => setFailed(true));
       return () => cancelAnimationFrame(notice);
@@ -129,7 +145,10 @@ export function SnakeStage({
         return stepSnakes(game, STEP);
       },
       over: () => game.status !== "playing",
-      draw: (events, dt) => scene.draw(game, events, dt),
+      draw: (events, dt) => {
+        scene.draw(game, events, dt, link.others);
+        link.show(sightOf(game, options.course, live.current.running && game.status === "playing"));
+      },
       afterFrame: (events) => {
         sounds.play(events);
         const current = reportOf(game);
@@ -194,7 +213,7 @@ export function SnakeStage({
       window.removeEventListener("blur", forget);
       scene.dispose();
     };
-  }, [options, sounds, powers]);
+  }, [options, skin, link, sounds, powers]);
 
   return (
     <div

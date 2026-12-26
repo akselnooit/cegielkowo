@@ -1,7 +1,8 @@
 import type { Figure } from "@/components/people/people";
 import { EMOTE_SECONDS } from "@/components/people/walker";
+import { LiveLine } from "@/components/shared/live-line";
 import { ACT_SECONDS, EMOTES, type ActId } from "@/lib/avatar-moves";
-import type { LiveMessage, LiveWord, Person, Step } from "@/lib/live";
+import type { LiveMessage, LiveWord, Person, Present, Step } from "@/lib/live";
 import { turnBetween } from "@/lib/walking";
 
 /** At most this often a device tells where its figure is, in milliseconds. */
@@ -24,37 +25,32 @@ interface Other extends Person {
 }
 
 /** The line to everybody else who is in the world right now. */
-export class LiveLink {
-  private source: EventSource | null = null;
-  private seat: string | null = null;
+export class LiveLink extends LiveLine<LiveMessage> {
   private readonly others = new Map<number, Other>();
   private told: Step | null = null;
   private toldAt = 0;
   private talking = false;
+  private onList: ((here: Present[], count: number) => void) | null = null;
 
-  open(): void {
-    if (this.source) return;
-    // The browser connects again by itself whenever the line breaks; then there is a new seat.
-    this.source = new EventSource("/api/live");
-    this.source.onmessage = (event) => this.hear(JSON.parse(event.data) as LiveMessage);
-    this.source.onerror = () => {
-      this.seat = this.told = null;
-      this.others.clear();
-    };
+  constructor() {
+    super("/api/live");
   }
 
-  close(): void {
-    this.source?.close();
-    this.source = null;
-    this.seat = this.told = null;
+  /** Tells who plays right now, whenever that changes. */
+  listen(onList: (here: Present[], count: number) => void): void {
+    this.onList = onList;
+  }
+
+  protected forget(): void {
+    this.told = null;
     this.others.clear();
   }
 
-  private hear(message: LiveMessage): void {
-    if (message.type === "hello") {
-      this.seat = message.seat;
-      this.told = null;
-      this.others.clear();
+  protected hear(message: LiveMessage): void {
+    if (message.type === "here") {
+      this.onList?.(message.here, message.count);
+    } else if (message.type === "hello") {
+      this.sitDown(message.seat);
       for (const person of message.people) this.welcome(person);
     } else if (message.type === "joined") {
       this.welcome(message.person);
@@ -78,28 +74,14 @@ export class LiveLink {
     this.others.set(person.who, { ...person, x, z, heading, heardAt: performance.now(), act: null, emote: null });
   }
 
-  private async say(word: LiveWord): Promise<void> {
-    if (!this.seat) return;
-    try {
-      const response = await fetch("/api/live", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ seat: this.seat, ...word }),
-        // The last word when the page is closed has to arrive as well.
-        keepalive: "leave" in word,
-      });
-      if (response.status !== 410) return;
-      this.close();
-      this.open();
-    } catch {
-      // The line itself notices that the connection is gone.
-    }
+  private tell(word: LiveWord): Promise<void> {
+    return this.say(word, "leave" in word);
   }
 
   /** Tells where the figure of the player is, as often as it is worth it. */
   walk(step: Step): void {
     const now = performance.now();
-    if (!this.seat || this.talking || now - this.toldAt < STEP_PAUSE) return;
+    if (!this.isSeated || this.talking || now - this.toldAt < STEP_PAUSE) return;
     const { told } = this;
     const moved =
       !told ||
@@ -110,22 +92,22 @@ export class LiveLink {
     this.told = step;
     this.toldAt = now;
     this.talking = true;
-    void this.say({ step }).finally(() => {
+    void this.tell({ step }).finally(() => {
       this.talking = false;
     });
   }
 
   act(act: ActId): void {
-    void this.say({ act });
+    void this.tell({ act });
   }
 
   emote(emote: number): void {
-    void this.say({ emote });
+    void this.tell({ emote });
   }
 
   /** The figure goes home, but the device keeps watching the world from above. */
   leave(): void {
-    if (this.told) void this.say({ leave: true });
+    if (this.told) void this.tell({ leave: true });
     this.told = null;
   }
 

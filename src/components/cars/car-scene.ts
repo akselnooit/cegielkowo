@@ -2,10 +2,13 @@ import * as THREE from "three";
 import { BuildingField } from "@/components/village/building-parts";
 import { CAR_BACK, CarModel, SlingModel, createFinishGate, createRecordGate } from "@/components/cars/car-model";
 import { createScenery, type Scenery } from "@/components/cars/car-scenery";
+import { FriendCars, type FriendCar } from "@/components/cars/friend-cars";
 import { CREATURE_COLORS, CreatureBatch } from "@/components/shared/creature-figure";
 import { LabelLayer, Sparks } from "@/components/shared/effects";
 import { PartBatch } from "@/components/shared/part-batch";
+import type { Fellow } from "@/components/shared/together-link";
 import { CURB, ROAD_HALF, isOnCurb, isRideOver, metresOf, type CarEvent, type CarRide } from "@/lib/car-game";
+import type { CarSkin } from "@/lib/skins";
 
 const color = (hex: number) => new THREE.Color(hex);
 const WHITE = color(0xffffff);
@@ -26,6 +29,7 @@ const SIGN_EVERY = 50;
 /** How far back the fully stretched slingshot pulls the car. */
 const PULL_BACK = 3.4;
 const FAR_AWAY = 175;
+const FRIEND_PILL = "rgba(59, 111, 176, 0.95)";
 
 /** The same whole number for the same place on the road, whatever the ride. */
 function pickFor(slot: number, side: number, row: number): number {
@@ -50,6 +54,8 @@ export class CarScene {
   private readonly sling: SlingModel;
   private readonly finishGate = createFinishGate();
   private readonly recordGate = createRecordGate();
+  private readonly friends = new FriendCars();
+  private drawnAt = 0;
   private readonly ground: THREE.Mesh;
   private readonly road: THREE.Mesh;
   private readonly sunDisc = new THREE.Group();
@@ -72,7 +78,7 @@ export class CarScene {
   private readonly place = new THREE.Vector3();
   private readonly size = new THREE.Vector3();
 
-  constructor(canvas: HTMLCanvasElement, labelCanvas: HTMLCanvasElement, ride: CarRide) {
+  constructor(canvas: HTMLCanvasElement, labelCanvas: HTMLCanvasElement, ride: CarRide, skin: CarSkin) {
     this.labels = new LabelLayer(labelCanvas, this.camera);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.shadowMap.enabled = true;
@@ -112,7 +118,7 @@ export class CarScene {
     this.strips = this.batch(new THREE.BoxGeometry(1, 0.06, 1), 160, false);
     this.notes = this.batch(new THREE.BoxGeometry(1.15, 0.66, 0.08), 90);
     this.noteMiddles = this.batch(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 14).rotateX(Math.PI / 2), 90, false);
-    this.car = new CarModel(ride.upgrades.car);
+    this.car = new CarModel(ride.upgrades.car, skin);
     this.sling = new SlingModel(ride.upgrades.sling);
   }
 
@@ -341,6 +347,32 @@ export class CarScene {
     return { x, z };
   }
 
+  /** The cars of the others, each with a creature at the wheel, and a flag where their last ride ended. */
+  private drawFriends(friends: readonly FriendCar[], ride: CarRide): void {
+    for (const { friend, model, x, at, heading, isOver, finish } of friends) {
+      const isInSight = (metres: number) => metres > ride.distance - BEHIND && metres < ride.distance + AHEAD;
+      if (finish !== null && isInSight(finish)) this.show(this.friends.flag, -ROAD_HALF - 0.9 - friend.place * 0.5, -finish);
+      if (!isInSight(at)) continue;
+      this.show(model.group, x, -at, heading);
+      const happy = isOver ? Math.abs(Math.sin(this.clock * 8 + friend.place)) * 0.25 : 0;
+      this.creatures.add(
+        { x, y: 0.5 + happy, z: 0.25 - at, scale: 0.72, turn: Math.PI + heading, stride: 0 },
+        CREATURE_COLORS[(friend.place + 1) % CREATURE_COLORS.length]
+      );
+    }
+  }
+
+  private drawFriendLabels(friends: readonly FriendCar[], ride: CarRide): void {
+    // From the back to the front, so that the closest name is on top.
+    for (const { friend, x, at, isOver, finish } of [...friends].sort((a, b) => b.at - a.at)) {
+      if (at > ride.distance + AHEAD || at < ride.distance - 4) continue;
+      const over = this.labels.project(x, 2.75, -at);
+      const { text, size } = this.labels.fitted(friend.name, 120, Math.min(17, Math.max(11, over.scale * 0.5)), 10);
+      this.labels.write(text, over, size, "#1c1b19", "rgba(255, 255, 255, 0.9)");
+      if (isOver) this.labels.write(`${finish} m`, { x: over.x, y: over.y - size * 1.5 }, size * 1.15, "#ffffff", FRIEND_PILL);
+    }
+  }
+
   private drawSling(ride: CarRide, carZ: number, dt: number): void {
     if (ride.status !== "waiting") this.flying += dt;
     if (ride.distance > BEHIND + 10) return;
@@ -361,8 +393,9 @@ export class CarScene {
     this.draw3D(this.finishGate);
   }
 
-  private drawLabels(ride: CarRide, car: { x: number; z: number }, dt: number): void {
+  private drawLabels(ride: CarRide, car: { x: number; z: number }, friends: readonly FriendCar[], dt: number): void {
     this.labels.begin();
+    this.drawFriendLabels(friends, ride);
     for (const metres of this.signs(ride.distance)) {
       const at = this.labels.project(ROAD_HALF + 1.6, 1.3, -metres);
       this.labels.write(String(metres), at, Math.min(40, Math.max(13, at.scale * 1.1)), "#ffffff", "rgba(74, 107, 83, 0.95)");
@@ -380,7 +413,8 @@ export class CarScene {
     this.labels.drawFloats(dt);
   }
 
-  draw(ride: CarRide, events: readonly CarEvent[], dt: number): void {
+  /** One picture of the ride. `others` are the friends on the same road. */
+  draw(ride: CarRide, events: readonly CarEvent[], dt: number, others: readonly Fellow<"cars">[] = []): void {
     this.clock += dt;
     if (isRideOver(ride)) this.resting += dt;
     this.react(ride, events);
@@ -388,6 +422,11 @@ export class CarScene {
     const batches = [this.things, this.creatures, this.strips, this.notes, this.noteMiddles];
     for (const batch of batches) batch.begin();
     const car = this.drawCar(ride, dt);
+    // Friends drive on also while this ride is paused.
+    const now = performance.now();
+    const friends = this.friends.update(others, { x: car.x, at: -car.z }, Math.min(0.1, (now - this.drawnAt) / 1000), now);
+    this.drawnAt = now;
+    this.drawFriends(friends, ride);
     this.aim(ride, dt);
     this.drawSling(ride, car.z, dt);
     this.drawSides(ride.distance);
@@ -398,7 +437,7 @@ export class CarScene {
 
     this.sparks.draw(dt);
     this.renderer.render(this.scene, this.camera);
-    this.drawLabels(ride, car, dt);
+    this.drawLabels(ride, car, friends, dt);
   }
 
   dispose(): void {

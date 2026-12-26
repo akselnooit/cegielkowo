@@ -14,15 +14,19 @@ import {
   ResultPicture,
   Shop,
   SideDoors,
+  SkinDoor,
   StartOver,
   useGameScreen,
   type Icon,
   type Screen,
 } from "@/components/shared/game-ui";
+import { Mates } from "@/components/shared/mates";
 import { useGameSurface } from "@/components/shared/use-game-surface";
 import { useGames, type Player } from "@/components/shared/use-games";
 import { usePresence } from "@/components/shared/use-presence";
 import { useSounds } from "@/components/shared/use-sounds";
+import { useTogether } from "@/components/shared/use-together";
+import { SkinShop } from "@/components/skins/skin-shop";
 import { pl } from "@/i18n/pl";
 import type { LevelOptions, WeaponId } from "@/lib/lane-game";
 import type { LaneProgress } from "@/lib/lane-progress";
@@ -57,13 +61,16 @@ function firstReport(progress: LaneProgress): StageReport {
 /** The game with the creatures on three lanes, on the whole screen. */
 export function LaneGameView({ player }: { player: Player }) {
   const text = pl.game.creatures;
-  const { games, play } = useGames(player);
-  const { creatures: progress, wallet } = games;
+  const state = useGames(player);
+  const { games, play } = state;
+  const { creatures: progress, wallet, closet } = games;
   const [reward, setReward] = useState<Reward>(EMPTY_WALLET);
   const [options, setOptions] = useState<LevelOptions>(() => levelOptions(progress));
   const [screen, setScreen] = useGameScreen();
   const [report, setReport] = useState<StageReport>(() => firstReport(progress));
   const { sounds, muted, toggleMuted } = useSounds();
+  const { link, mates } = useTogether("creatures");
+  const [dressing, setDressing] = useState(false);
   useGameSurface();
   usePresence();
 
@@ -137,12 +144,15 @@ export function LaneGameView({ player }: { player: Player }) {
       onBuy={buy}
     />
   );
+  const door = <SkinDoor skin={closet.worn.squad} label={pl.skins.titles.squad} onOpen={() => setDressing(true)} />;
   const tile = "px-1.5 rounded bg-sage text-paper text-base font-semibold leading-7";
 
   return (
     <div className="fixed inset-0 z-50 bg-paper text-ink">
       <LaneStage
         options={options}
+        skin={closet.worn.squad}
+        link={link}
         running={screen === "playing"}
         sounds={sounds}
         onReport={setReport}
@@ -160,6 +170,8 @@ export function LaneGameView({ player }: { player: Player }) {
         <Counter icon={Users} label={text.squad} value={report.squad} tone="text-terracotta" />
         <Counter icon={Smile} label={text.tamed} value={report.tamed} tone="text-sage" />
       </GameHeader>
+
+      <Mates mates={mates} icon={Users} label={text.squad} />
 
       {screen === "menu" && (
         <Panel label={text.title}>
@@ -201,6 +213,7 @@ export function LaneGameView({ player }: { player: Player }) {
             })}
           </div>
           <PlayButton label={pl.game.playLevel} level={progress.level} onClick={start} />
+          {door}
           {shop}
           <SideDoors bricks={wallet.bricks} />
           {progress.level > 1 && <StartOver onConfirm={beginAgain} />}
@@ -214,6 +227,7 @@ export function LaneGameView({ player }: { player: Player }) {
       {(screen === "won" || screen === "lost") && (
         <Panel label={screen === "won" ? pl.game.won : pl.game.lost}>
           <ResultPicture won={screen === "won"} reward={reward} />
+          {door}
           {shop}
           <PlayButton
             label={screen === "won" ? pl.game.playLevel : pl.game.tryAgain}
@@ -223,6 +237,16 @@ export function LaneGameView({ player }: { player: Player }) {
           />
           <SideDoors bricks={wallet.bricks} />
         </Panel>
+      )}
+
+      {dressing && (
+        <SkinShop
+          kind="squad"
+          games={state}
+          sounds={sounds}
+          onChanged={() => link.reopen()}
+          onClose={() => setDressing(false)}
+        />
       )}
     </div>
   );

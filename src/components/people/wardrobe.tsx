@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Dices } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Coins, Dices } from "lucide-react";
 import { HAIR_COLORS, OUTFITS, SKINS } from "@/components/people/avatar-model";
 import { MirrorScene } from "@/components/people/mirror-scene";
 import { startGameLoop } from "@/components/shared/game-loop";
 import { bigButton, Sheet } from "@/components/shared/sheet";
 import { pl } from "@/i18n/pl";
 import { LOOK_PARTS, changedLook, randomLook, type Look, type LookPart } from "@/lib/avatar";
+import { hatToBuy, ownsSkin, skinPrice, type Closet, type SkinId } from "@/lib/skins";
 
 /** Rows that change a colour show it on their arrows. */
 const COLORS: Partial<Record<LookPart, readonly number[]>> = { hairColor: HAIR_COLORS, skin: SKINS, outfit: OUTFITS };
@@ -17,10 +18,17 @@ const css = (hex: number) => `#${hex.toString(16).padStart(6, "0")}`;
 /** Dresses the figure of the player. The arrows are beside the part they change, from the hat down to the clothes. */
 export function Wardrobe({
   look: firstLook,
+  closet,
+  gold,
+  onBuy,
   onDone,
   onClose,
 }: {
   look: Look;
+  closet: Closet;
+  gold: number;
+  /** Buys a hat. False when that was not possible. */
+  onBuy: (hat: SkinId) => boolean;
   onDone: (look: Look) => void;
   onClose: () => void;
 }) {
@@ -57,6 +65,11 @@ export function Wardrobe({
     mirrorRef.current?.show(look);
   }, [look]);
 
+  // Special hats can be tried on for nothing, and are paid for when the clothes are done.
+  const hat = hatToBuy(look);
+  const missing = hat !== null && !ownsSkin(closet, hat) ? hat : null;
+  const price = missing ? skinPrice(missing) : 0;
+
   const arrows = (by: 1 | -1) => (
     <div className="flex flex-col justify-between">
       {LOOK_PARTS.map((part) => {
@@ -91,6 +104,15 @@ export function Wardrobe({
           <canvas ref={canvasRef} className="w-48 h-80 rounded-3xl bg-[#bfe3f4]" />
           {arrows(1)}
         </div>
+        {missing && (
+          <p
+            className="flex items-center justify-center gap-2 text-xl font-semibold tabular-nums"
+            aria-label={`${pl.game.gold}: ${gold}`}
+          >
+            <Coins className="w-6 h-6 text-brass" />
+            {gold}
+          </p>
+        )}
         <div className="flex gap-2">
           <button
             type="button"
@@ -100,8 +122,20 @@ export function Wardrobe({
           >
             <Dices className="w-9 h-9" />
           </button>
-          <button type="button" aria-label={text.done} onClick={() => onDone(look)} className={`${bigButton} bg-sage text-paper`}>
+          <button
+            type="button"
+            aria-label={missing ? `${text.done}, ${pl.skins.names[missing]}, ${pl.game.gold}: ${price}` : text.done}
+            disabled={gold < price}
+            onClick={() => (!missing || onBuy(missing)) && onDone(look)}
+            className={`${bigButton} text-paper ${missing ? "bg-brass" : "bg-sage"}`}
+          >
             <Check className="w-11 h-11" />
+            {missing && (
+              <span className="inline-flex items-center gap-1.5">
+                <Coins className="w-7 h-7" />
+                {price}
+              </span>
+            )}
           </button>
         </div>
       </div>

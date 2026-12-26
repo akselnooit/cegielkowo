@@ -15,6 +15,13 @@ export const players = pgTable("players", {
   cars: jsonb("cars").notNull().default({}),
   /** How the figure of the player looks; null until it has been dressed for the first time. */
   look: jsonb("look"),
+  /** What the player has bought for gold, and what is in use; read with `src/lib/skins.ts`. */
+  closet: jsonb("closet").notNull().default({}),
+  /** The code in the link for friends; null until the player asks for it. */
+  inviteCode: text("invite_code").unique(),
+  /** How many friends came through the link, never who they are, and how many gifts for that still wait. */
+  friends: integer("friends").notNull().default(0),
+  gifts: integer("gifts").notNull().default(0),
   createdAt: createdAt(),
 });
 

@@ -18,6 +18,9 @@ export const SKINS = [0xf8d9bc, 0xeebd90, 0xc88b5b, 0x8b5b3c, 0x8fcf83, 0xb9a5ea
 export const HAIR_COLORS = [0x3a2a21, 0x7b4b26, 0xd9a441, 0xf4e3a1, 0xc2502e, 0x6f62d2];
 export const OUTFITS = [0xd9534a, 0x4f86b8, 0x5f9a6e, 0xf0b32e, 0xe88aa5, 0x9d7fd1, 0x3fa7a0, 0xf28c3a];
 
+/** Under these hats there is no room for hair that stands up: a pirate, an astronaut. */
+const FLAT_HAIR = new Set([9, 11]);
+
 const DARK = 0x2a2624;
 const WHITE = 0xffffff;
 const GOLD = 0xf3bb35;
@@ -130,6 +133,55 @@ function hatPieces({ ball, cap, tube, cone }: AvatarKit, hat: number): Piece[] {
       ]);
     case 7: // the horns of the creatures
       return both((side) => ({ shape: cone, color: 0xf3e3c0, at: [side * 0.24, 0.47, 0], size: [0.1, 0.3, 0.1], turn: [0, 0, -side * 0.35] }));
+    case 8: // the hat of a cook
+      return [
+        { shape: tube, color: WHITE, at: [0, 0.42, -0.02], size: [0.36, 0.26, 0.36] },
+        ...Array.from({ length: 6 }, (_, i): Piece => {
+          const angle = (i * Math.PI) / 3;
+          return { shape: ball, color: WHITE, at: [Math.sin(angle) * 0.22, 0.66, Math.cos(angle) * 0.22 - 0.02], size: [0.2, 0.19, 0.2] };
+        }),
+        { shape: ball, color: WHITE, at: [0, 0.76, -0.02], size: [0.24, 0.17, 0.24] },
+      ];
+    case 9: // the hat of a pirate
+      return [
+        { shape: cap, color: DARK, at: [0, 0.18, -0.04], size: [0.44, 0.46, 0.44] },
+        { shape: ball, color: DARK, at: [0, 0.36, 0.26], size: [0.6, 0.28, 0.1], turn: [-0.2, 0, 0] },
+        { shape: ball, color: DARK, at: [0, 0.3, -0.36], size: [0.5, 0.22, 0.09], turn: [0.25, 0, 0] },
+        { shape: ball, color: WHITE, at: [0, 0.4, 0.36], size: [0.1, 0.09, 0.04] },
+        ...both((side) => ({ shape: tube, color: WHITE, at: [0, 0.29, 0.37], size: [0.022, 0.3, 0.022], turn: [0, 0, side * 1.1] })),
+        { shape: ball, color: 0xd9534a, at: [-0.42, 0.52, 0.12], size: [0.08, 0.26, 0.05], turn: [0, 0, 0.6] },
+      ];
+    case 10: // a wreath of flowers
+      return Array.from({ length: 11 }, (_, i): Piece[] => {
+        const angle = (i * Math.PI * 2) / 11;
+        const at: Triple = [Math.sin(angle) * 0.41, 0.27 - Math.cos(angle) * 0.05, Math.cos(angle) * 0.4 - 0.02];
+        const petals = [PINK, GOLD, WHITE, 0x9d7fd1][i % 4];
+        return [
+          { shape: ball, color: 0x5f9a6e, at: [at[0] * 0.96, at[1] - 0.04, at[2] * 0.96], size: [0.13, 0.05, 0.13] },
+          { shape: ball, color: petals, at, size: [0.1, 0.09, 0.1] },
+          { shape: ball, color: petals === GOLD ? WHITE : GOLD, at: [at[0] * 1.17, at[1] + 0.03, at[2] * 1.17], size: [0.04, 0.04, 0.04] },
+        ];
+      }).flat();
+    case 11: // the helmet of an astronaut, open at the front
+      return [
+        { shape: cap, color: WHITE, at: [0, 0.02, -0.12], size: [0.58, 0.58, 0.56], turn: [-0.42, 0, 0] },
+        { shape: ball, color: WHITE, at: [0, -0.12, -0.24], size: [0.56, 0.5, 0.42] },
+        ...both((side) => ({ shape: tube, color: 0x4f86b8, at: [side * 0.54, 0, -0.06], size: [0.17, 0.12, 0.17], turn: [0, 0, Math.PI / 2] })),
+        { shape: tube, color: 0x8d9aa3, at: [0.4, 0.62, -0.2], size: [0.02, 0.34, 0.02], turn: [0, 0, -0.3] },
+        { shape: ball, color: 0xd9534a, at: [0.46, 0.8, -0.2], size: [0.06, 0.06, 0.06] },
+      ];
+    case 12: // the horn and the ears of a unicorn
+      return [
+        { shape: cone, color: GOLD, at: [0, 0.62, 0.2], size: [0.1, 0.5, 0.1], turn: [0.3, 0, 0] },
+        { shape: ball, color: WHITE, at: [0, 0.44, 0.13], size: [0.15, 0.08, 0.13] },
+        ...both((side) => ({ shape: cone, color: WHITE, at: [side * 0.27, 0.46, 0], size: [0.11, 0.27, 0.07], turn: [0, 0, -side * 0.25] })),
+        ...[0x9d7fd1, 0x6db7d6, PINK].map((color, i): Piece => ({
+          shape: ball,
+          color,
+          at: [0, 0.4 - i * 0.22, -0.3 - i * 0.09],
+          size: [0.15, 0.2, 0.17],
+        })),
+      ];
     default:
       return [];
   }
@@ -167,7 +219,7 @@ export class AvatarModel {
         { shape: ball, color: skin, at: [side * 0.42, 0, 0], size: [0.07, 0.09, 0.06] },
       ]),
       { shape: smile, color: DARK, at: [0, -0.1, 0.385], size: [0.085, 0.07, 0.07], turn: [0, 0, Math.PI] },
-      ...hairPieces(kit, look.hair, HAIR_COLORS[look.hairColor]),
+      ...hairPieces(kit, FLAT_HAIR.has(look.hat) && look.hair > 2 ? 0 : look.hair, HAIR_COLORS[look.hairColor]),
       ...hatPieces(kit, look.hat),
     ]);
     head.position.y = HEAD + down;

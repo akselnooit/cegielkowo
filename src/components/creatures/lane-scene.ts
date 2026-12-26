@@ -2,6 +2,9 @@ import * as THREE from "three";
 import { CREATURE_COLORS, CreatureBatch, DARK, WHITE } from "@/components/shared/creature-figure";
 import { LabelLayer, Sparks } from "@/components/shared/effects";
 import { FigureBatch, PartBatch } from "@/components/shared/part-batch";
+import type { Fellow } from "@/components/shared/together-link";
+import { SIDE_CREATURES, SIDE_SOLDIERS, SideLanes, type SideSquad } from "@/components/creatures/side-lanes";
+import { SQUAD_PAINTS, type SquadPaint } from "@/components/skins/skin-paints";
 import {
   LANES,
   SPAWN_Z,
@@ -12,6 +15,7 @@ import {
   type Lane,
   type WeaponId,
 } from "@/lib/lane-game";
+import type { SquadSkin } from "@/lib/skins";
 
 const LANE_WIDTH = 2.7;
 const MAX_SQUAD_DRAWN = 60;
@@ -23,15 +27,11 @@ const color = (hex: number) => new THREE.Color(hex);
 const SKY = 0xd8e6e4;
 const GOLD = color(0xf0b32e);
 const SKIN = color(0xf1c9a5);
-const TUNIC = color(0xb86443);
-const HELMET = color(0x8d9aa3);
-const BOOTS = color(0x4a3a2e);
 const WEAPON_COLORS: Record<WeaponId, THREE.Color> = { bow: color(0x7a4a24), blaster: color(0x3f7f8f) };
 /** Helmet, head, body, two boots, weapon, two eyes. */
-const SOLDIER_COLORS: Record<WeaponId, THREE.Color[]> = {
-  bow: [HELMET, SKIN, TUNIC, BOOTS, BOOTS, WEAPON_COLORS.bow, DARK, DARK],
-  blaster: [HELMET, SKIN, TUNIC, BOOTS, BOOTS, WEAPON_COLORS.blaster, DARK, DARK],
-};
+function uniformOf({ helmet, tunic, boots }: SquadPaint, weapon: WeaponId): THREE.Color[] {
+  return [color(helmet), SKIN, color(tunic), color(boots), color(boots), WEAPON_COLORS[weapon], DARK, DARK];
+}
 
 const SPELL = color(0x8a83a3);
 const CREATURE_SCALE: Record<CreatureSize, number> = { small: 0.72, medium: 1.05, big: 1.5, boss: 2.7 };
@@ -49,6 +49,7 @@ interface Walker {
   toZ: number;
   speed: number;
   scale: number;
+  /** Only creatures have one of their own; soldiers wear the uniform. */
   hue: THREE.Color;
   delay: number;
   phase: number;
@@ -103,6 +104,12 @@ export class LaneScene {
     cloth: THREE.Material;
     trim: THREE.Material;
   };
+  private readonly uniforms: Record<SquadSkin, THREE.Color[][]>;
+  private readonly side: SideLanes;
+  private readonly trunks: PartBatch;
+  private readonly crowns: PartBatch;
+  /** How many friends the trees have made room for. */
+  private roomFor = -1;
   private walkers: Walker[] = [];
   private clock = 0;
   private readonly matrix = new THREE.Matrix4();
@@ -111,8 +118,12 @@ export class LaneScene {
   constructor(
     canvas: HTMLCanvasElement,
     labelCanvas: HTMLCanvasElement,
-    private weapon: WeaponId
+    private weapon: WeaponId,
+    private readonly skin: SquadSkin
   ) {
+    this.uniforms = Object.fromEntries(
+      Object.entries(SQUAD_PAINTS).map(([id, paints]) => [id, paints.map((paint) => uniformOf(paint, weapon))])
+    ) as Record<SquadSkin, THREE.Color[][]>;
     this.labels = new LabelLayer(labelCanvas, this.camera);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.shadowMap.enabled = true;
@@ -130,14 +141,17 @@ export class LaneScene {
       trim: this.keep(new THREE.MeshLambertMaterial({ color: 0xf0c94b })),
     };
 
+    this.trunks = this.batch(new THREE.CylinderGeometry(0.16, 0.22, 1, 7), 60);
+    this.crowns = this.batch(new THREE.ConeGeometry(1.15, 2.9, 8), 60);
     this.addLight();
     this.addLandscape();
+    this.plantTrees(0);
     this.soldiers = this.createSoldiers();
-    this.creatures = this.keep(new CreatureBatch(this.scene, 110));
+    this.creatures = this.keep(new CreatureBatch(this.scene, 110 + SIDE_CREATURES));
     this.sparks = this.keep(new Sparks(this.scene));
-    this.stars = this.batch(new THREE.OctahedronGeometry(0.15), 200, { glow: true });
+    this.stars = this.batch(new THREE.OctahedronGeometry(0.15), 320, { glow: true });
     this.shafts = this.batch(new THREE.BoxGeometry(0.045, 0.045, 0.75), 200, { glow: true });
-    this.tiles = this.batch(new THREE.BoxGeometry(1.7, 1.15, 0.18), 60);
+    this.tiles = this.batch(new THREE.BoxGeometry(1.7, 1.15, 0.18), 100);
 
     this.crown = new THREE.Mesh(
       this.keep(new THREE.CylinderGeometry(0.34, 0.24, 0.26, 7, 1, true)),
@@ -152,6 +166,28 @@ export class LaneScene {
     );
     this.crown.visible = false;
     this.scene.add(this.crown);
+    this.side = this.keep(
+      new SideLanes(this.scene, {
+        soldiers: this.soldiers,
+        creatures: this.creatures,
+        stars: this.stars,
+        tiles: this.tiles,
+        laneWidth: LANE_WIDTH,
+        creatureScale: CREATURE_SCALE,
+        uniform: (skin, index) => this.uniform(index, skin),
+        gold: Array.from({ length: 8 }, () => GOLD),
+        hueOf: (id) => CREATURE_COLORS[id % CREATURE_COLORS.length],
+        spell: SPELL,
+        star: STAR,
+        tile: LEAF,
+      })
+    );
+  }
+
+  /** What the soldier with this number wears. */
+  private uniform(index: number, skin = this.skin): THREE.Color[] {
+    const uniforms = this.uniforms[skin];
+    return uniforms[index % uniforms.length];
   }
 
   private keep<T extends { dispose(): void }>(item: T): T {
@@ -203,27 +239,13 @@ export class LaneScene {
     }
 
     const stones = this.batch(new THREE.BoxGeometry(0.3, 0.24, 1.0), 200);
-    const trunks = this.batch(new THREE.CylinderGeometry(0.16, 0.22, 1, 7), 60);
-    const crowns = this.batch(new THREE.ConeGeometry(1.15, 2.9, 8), 60);
     const stone = color(0xc9bda6);
     for (let z = 4; z > -SPAWN_Z; z -= 1.7) {
       for (const edge of [-1.5, -0.5, 0.5, 1.5]) {
         stones.add(this.matrix.makeTranslation(edge * LANE_WIDTH, 0.1, z), stone);
       }
     }
-    const greens = [0x5f8f5b, 0x6f9f62, 0x4f7f55].map(color);
-    const trunk = color(0x7a5a3c);
-    for (let i = 0; i < 48; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const away = 6.6 + ((i * 37) % 11);
-      const z = 1 - i * 1.35;
-      const size = 0.8 + ((i * 13) % 7) / 10;
-      this.matrix.makeScale(size, size, size).setPosition(side * away, 0.5 * size, z);
-      trunks.add(this.matrix, trunk);
-      this.matrix.makeScale(size, size, size).setPosition(side * away, 2.3 * size, z);
-      crowns.add(this.matrix, greens[i % greens.length]);
-    }
-    for (const batch of [stones, trunks, crowns]) batch.end();
+    stones.end();
 
     const hill = new THREE.SphereGeometry(16, 24, 12);
     for (const [x, y, z] of [
@@ -237,8 +259,28 @@ export class LaneScene {
     for (const index of LANES) add(arch, 0x8a83a3, [laneX(index), 0.1, -SPAWN_Z + 1]);
   }
 
+  /** Trees on both sides of the lanes. They stand farther away where the lanes of a friend are. */
+  private plantTrees(friends: number): void {
+    if (friends === this.roomFor) return;
+    this.roomFor = friends;
+    const greens = [0x5f8f5b, 0x6f9f62, 0x4f7f55].map(color);
+    const trunk = color(0x7a5a3c);
+    for (const batch of [this.trunks, this.crowns]) batch.begin();
+    for (let i = 0; i < 48; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const away = 6.6 + ((i * 37) % 11) + (friends > (side + 1) / 2 ? LANE_WIDTH * 2.3 : 0);
+      const z = 1 - i * 1.35;
+      const size = 0.8 + ((i * 13) % 7) / 10;
+      this.matrix.makeScale(size, size, size).setPosition(side * away, 0.5 * size, z);
+      this.trunks.add(this.matrix, trunk);
+      this.matrix.makeScale(size, size, size).setPosition(side * away, 2.3 * size, z);
+      this.crowns.add(this.matrix, greens[i % greens.length]);
+    }
+    for (const batch of [this.trunks, this.crowns]) batch.end();
+  }
+
   private createSoldiers(): FigureBatch {
-    const batch = new FigureBatch(this.scene, MAX_SQUAD_DRAWN + 90);
+    const batch = new FigureBatch(this.scene, MAX_SQUAD_DRAWN + 90 + SIDE_SOLDIERS);
     batch.addPart(new THREE.SphereGeometry(0.215, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), [0, 1.0, 0]);
     batch.addPart(new THREE.SphereGeometry(0.19, 12, 10), [0, 0.96, 0]);
     batch.addPart(new THREE.CapsuleGeometry(0.2, 0.24, 4, 10), [0, 0.52, 0]);
@@ -335,7 +377,7 @@ export class LaneScene {
             toZ: -0.6,
             speed: 17,
             scale: 1,
-            hue: TUNIC,
+            hue: WHITE,
             delay: i * 0.05,
             phase: i,
           });
@@ -356,7 +398,7 @@ export class LaneScene {
             toZ: 13,
             speed: 6,
             scale: 1,
-            hue: TUNIC,
+            hue: WHITE,
             delay: i * 0.08,
             phase: i,
           });
@@ -453,7 +495,7 @@ export class LaneScene {
           turn: state.status === "won" ? Math.PI : 0,
           stride: moving ? this.clock * 16 + i : 0,
         },
-        SOLDIER_COLORS[this.weapon]
+        this.uniform(i)
       );
     }
   }
@@ -461,14 +503,14 @@ export class LaneScene {
   /** Gold comes off piece by piece, so the crowd inside the statue shows more with every hit. */
   private drawStatue(entity: Entity): void {
     const shown = Math.min(MAX_STATUE_DRAWN, entity.value);
-    const colors = SOLDIER_COLORS[this.weapon];
-    const pieces = shown * colors.length;
+    const parts = this.uniform(0).length;
+    const pieces = shown * parts;
     const bare = Math.floor((1 - entity.hp / entity.maxHp) * pieces);
-    const look = this.mixed.slice(0, colors.length);
+    const look = this.mixed.slice(0, parts);
     for (let i = 0; i < shown; i++) {
       const [dx, dz] = this.statueSeat(i, shown);
-      colors.forEach((own, part) => {
-        const order = ((i * colors.length + part) * 7) % pieces;
+      this.uniform(i).forEach((own, part) => {
+        const order = ((i * parts + part) * 7) % pieces;
         look[part].copy(order < bare ? own : GOLD);
       });
       this.soldiers.add(
@@ -549,14 +591,22 @@ export class LaneScene {
         // Turned halfway to the camera, so that the happy face stays visible.
         this.creatures.add({ ...walker, y, turn: heading * 0.5, stride }, walker.hue);
       } else {
-        this.soldiers.add({ ...walker, turn: heading + Math.PI, stride }, SOLDIER_COLORS[this.weapon]);
+        this.soldiers.add({ ...walker, turn: heading + Math.PI, stride }, this.uniform(walker.phase));
       }
       return true;
     });
   }
 
-  private drawLabels(state: GameState, dt: number): void {
+  private drawLabels(state: GameState, friends: readonly SideSquad[], dt: number): void {
     this.labels.begin();
+    for (const { friend, x, z, squad } of friends) {
+      const at = this.labels.project(x, 0, z + 1.1);
+      // On a narrow screen the name stays inside the picture.
+      const { text, size } = this.labels.fitted(friend.name, 104, 13, 10);
+      const middle = Math.min(this.labels.width - 54, Math.max(54, at.x));
+      this.labels.write(String(squad), { x: middle, y: at.y }, 15, "#ffffff", "rgba(59, 111, 176, 0.95)");
+      this.labels.write(text, { x: middle, y: at.y + 21 }, size, "#1c1b19", "rgba(255, 255, 255, 0.88)");
+    }
     for (const entity of [...state.entities].sort((p, q) => q.z - p.z)) {
       const x = this.shownX.get(entity.id) ?? laneX(entity.lane);
       if (entity.kind === "pickup") {
@@ -573,8 +623,10 @@ export class LaneScene {
     this.labels.drawFloats(dt);
   }
 
-  draw(state: GameState, events: readonly GameEvent[], dt: number): void {
+  /** One picture of the level. `others` are the friends on the lanes beside the own ones. */
+  draw(state: GameState, events: readonly GameEvent[], dt: number, others: readonly Fellow<"creatures">[] = []): void {
     this.clock += dt;
+    this.plantTrees(others.length);
     this.react(state, events);
     const batches = [this.soldiers, this.creatures, this.stars, this.shafts, this.tiles];
     for (const batch of batches) batch.begin();
@@ -583,10 +635,11 @@ export class LaneScene {
     this.drawEntities(state, dt);
     this.drawShots(state);
     this.drawWalkers(dt);
+    const friends = this.side.draw(others, performance.now() / 1000, performance.now());
     this.sparks.draw(dt);
     for (const batch of batches) batch.end();
     this.renderer.render(this.scene, this.camera);
-    this.drawLabels(state, dt);
+    this.drawLabels(state, friends, dt);
   }
 
   dispose(): void {

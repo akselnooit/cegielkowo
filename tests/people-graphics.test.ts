@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { AvatarModel, HEAD_TOP } from "@/components/people/avatar-model";
 import { Walker } from "@/components/people/walker";
 import { villageObstacles } from "@/components/village/obstacles";
-import { LOOK_CHOICES, LOOK_PARTS, randomLook, type Look } from "@/lib/avatar";
+import { ALL_CHOICES, LOOK_PARTS, randomLook, type Look } from "@/lib/avatar";
 import { ACTS, ACT_SECONDS, poseAt } from "@/lib/avatar-moves";
 import { BUILDING_IDS, PLOT_GAP, SIDE, fullPrice, placeOf, type BuildingId, type Site } from "@/lib/village";
 import { BODY, WALK_SPEED, type Obstacle } from "@/lib/walking";
@@ -20,7 +20,7 @@ describe("the figure of a player", () => {
   it("can be drawn with every choice, and every choice looks different", () => {
     for (const part of LOOK_PARTS) {
       const seen = new Set<string>();
-      for (let choice = 0; choice < LOOK_CHOICES[part]; choice++) {
+      for (let choice = 0; choice < ALL_CHOICES[part]; choice++) {
         const model = new AvatarModel({ ...plain, [part]: choice }, coat);
         let print = "";
         model.root.traverse((piece) => {
@@ -34,7 +34,7 @@ describe("the figure of a player", () => {
         seen.add(print);
         model.dispose();
       }
-      expect(seen.size, part).toBe(LOOK_CHOICES[part]);
+      expect(seen.size, part).toBe(ALL_CHOICES[part]);
     }
   });
 

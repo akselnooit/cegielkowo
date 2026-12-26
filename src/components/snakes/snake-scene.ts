@@ -2,6 +2,9 @@ import * as THREE from "three";
 import { CREATURE_COLORS, CreatureBatch, DARK, WHITE } from "@/components/shared/creature-figure";
 import { LabelLayer, Sparks } from "@/components/shared/effects";
 import { PartBatch } from "@/components/shared/part-batch";
+import type { Fellow } from "@/components/shared/together-link";
+import { SNAKE_PAINTS } from "@/components/skins/skin-paints";
+import { FriendSnakes, type FriendSnake } from "@/components/snakes/friend-snakes";
 import {
   FIELD,
   hiddenPlace,
@@ -15,6 +18,7 @@ import {
   type SnakeState,
 } from "@/lib/snake-game";
 import { createRandom } from "@/lib/random";
+import type { SnakeSkin } from "@/lib/skins";
 
 const SKY = 0xd8e6e4;
 const ROCK_HEIGHT = 4.4;
@@ -22,15 +26,31 @@ const color = (hex: number) => new THREE.Color(hex);
 
 const GOLD = color(0xf0b32e);
 const LEAF = color(0x4f8f55);
-const PLAYER_COLORS = [color(0xc8643c), color(0xf3dcc0)];
-const BOSS_COLORS = [color(0x7a4fa3), color(0x4f3570)];
-const RIVAL_COLORS = [
+const FRIEND_PILL = "rgba(59, 111, 176, 0.95)";
+
+interface Paint {
+  colors: THREE.Color[];
+  spikes?: THREE.Color;
+  glitter?: THREE.Color;
+}
+const BOSS_PAINT: Paint = { colors: [color(0x7a4fa3), color(0x4f3570)] };
+const RIVAL_PAINTS: Paint[] = [
   [0x4f9d8a, 0x7fc4b0],
   [0x5b86c4, 0x9dbbe6],
   [0xc7638c, 0xeaa6c0],
   [0x8fa63a, 0xc9d977],
   [0xb08a2e, 0xe6cd7d],
-].map((pair) => pair.map(color));
+].map((pair) => ({ colors: pair.map(color) }));
+const SKIN_PAINTS = Object.fromEntries(
+  Object.entries(SNAKE_PAINTS).map(([skin, { colors, spikes, glitter }]): [string, Paint] => [
+    skin,
+    {
+      colors: colors.map(color),
+      spikes: spikes === undefined ? undefined : color(spikes),
+      glitter: glitter === undefined ? undefined : color(glitter),
+    },
+  ])
+) as Record<SnakeSkin, Paint>;
 const FRUIT_COLORS = [0xd6453d, 0xf08a2c, 0x8a4fa0, 0xe8c832].map(color);
 const POWER_COLORS: Record<PowerId, THREE.Color> = {
   pierce: color(0xe0533d),
@@ -60,6 +80,8 @@ export class SnakeScene {
   private readonly leaves: PartBatch;
   private readonly coins: PartBatch;
   private readonly gems: PartBatch;
+  private readonly spikes: PartBatch;
+  private readonly friends = new FriendSnakes();
   private readonly crown: THREE.Mesh;
   private readonly magnetRing: THREE.Mesh;
   private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.1);
@@ -68,6 +90,7 @@ export class SnakeScene {
   private readonly view = new THREE.Vector3();
   private clock = 0;
   private nextGlint = 0;
+  private drawnAt = 0;
   private distance = 20;
   private readonly matrix = new THREE.Matrix4();
   private readonly turn = new THREE.Quaternion();
@@ -78,7 +101,12 @@ export class SnakeScene {
   private readonly ray = new THREE.Raycaster();
   private readonly ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
-  constructor(canvas: HTMLCanvasElement, labelCanvas: HTMLCanvasElement, state: SnakeState) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    labelCanvas: HTMLCanvasElement,
+    state: SnakeState,
+    private readonly skin: SnakeSkin
+  ) {
     this.labels = new LabelLayer(labelCanvas, this.camera);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.shadowMap.enabled = true;
@@ -100,13 +128,14 @@ export class SnakeScene {
 
     this.creatures = this.keep(new CreatureBatch(this.scene, 60));
     this.sparks = this.keep(new Sparks(this.scene));
-    this.links = this.batch(new THREE.SphereGeometry(1, 16, 12), 1100);
+    this.links = this.batch(new THREE.SphereGeometry(1, 16, 12), 1250);
     this.eyes = this.batch(new THREE.SphereGeometry(1, 12, 10), 40, { shadow: false });
     this.pupils = this.batch(new THREE.SphereGeometry(1, 8, 8), 40, { shadow: false });
     this.fruits = this.batch(new THREE.SphereGeometry(0.34, 12, 10), 90);
     this.leaves = this.batch(new THREE.ConeGeometry(0.1, 0.3, 5), 90, { shadow: false });
     this.coins = this.batch(new THREE.CylinderGeometry(0.34, 0.34, 0.1, 18).rotateX(Math.PI / 2), 90);
     this.gems = this.batch(new THREE.OctahedronGeometry(0.48), 12, { glow: true });
+    this.spikes = this.batch(new THREE.ConeGeometry(0.42, 1, 6), 120, { shadow: false });
 
     this.crown = new THREE.Mesh(
       this.keep(new THREE.CylinderGeometry(0.62, 0.44, 0.5, 7, 1, true)),
@@ -240,7 +269,7 @@ export class SnakeScene {
       if (event.type === "ate") {
         this.sparks.burst(x, 0.5, z, event.food === "coin" ? GOLD : FRUIT_COLORS[0], 5, 2);
       } else if (event.type === "swallowed") {
-        const colors = this.colorsOf(event.snake);
+        const { colors } = this.paintOf(event.snake);
         event.snake.links.forEach((link, i) => {
           if (i % 3 === 0) this.sparks.burst(link.x, 0.5, link.z, colors[0], 4, 3);
         });
@@ -255,7 +284,7 @@ export class SnakeScene {
         this.sparks.burst(x, 0.6, z, WHITE, 40, 5);
         this.labels.float("−♥", x, 1.6, z, false);
       } else if (event.type === "bitten") {
-        this.sparks.burst(x, 1, z, BOSS_COLORS[0], event.hearts > 0 ? 40 : 160, 7);
+        this.sparks.burst(x, 1, z, BOSS_PAINT.colors[0], event.hearts > 0 ? 40 : 160, 7);
       }
     }
     this.nextGlint -= state.status === "playing" ? 1 : 0;
@@ -266,9 +295,9 @@ export class SnakeScene {
     }
   }
 
-  private colorsOf(snake: Snake): THREE.Color[] {
-    if (snake.kind === "player") return PLAYER_COLORS;
-    return snake.kind === "boss" ? BOSS_COLORS : RIVAL_COLORS[snake.id % RIVAL_COLORS.length];
+  private paintOf(snake: Snake): Paint {
+    if (snake.kind === "player") return SKIN_PAINTS[this.skin];
+    return snake.kind === "boss" ? BOSS_PAINT : RIVAL_PAINTS[snake.id % RIVAL_PAINTS.length];
   }
 
   private ball(batch: PartBatch, x: number, y: number, z: number, radius: number, hue: THREE.Color): void {
@@ -276,10 +305,10 @@ export class SnakeScene {
     batch.add(this.matrix, hue);
   }
 
-  private drawSnake(state: SnakeState, snake: Snake): void {
+  private drawSnake(state: SnakeState, snake: Snake, paint = this.paintOf(snake)): void {
     const isPlayer = snake.kind === "player";
     const radius = snakeRadius(snake);
-    const colors = this.colorsOf(snake);
+    const { colors, spikes, glitter } = paint;
     // Blinking shows that nobody can eat the snake yet, gold that it goes through the others.
     const blink = isPlayer && isSafe(state) && state.active.pierce === 0 && Math.sin(this.clock * 18) > 0.2;
     const piercing = isPlayer && state.active.pierce > 0;
@@ -287,14 +316,19 @@ export class SnakeScene {
     for (let i = count - 1; i >= 0; i--) {
       const link = snake.links[i];
       const taper = i === 0 ? 1.18 : Math.min(1, 0.45 + ((count - i) / count) * 1.6);
-      let hue = colors[Math.floor(i / 2) % 2];
+      let hue = colors[Math.floor(i / 2) % colors.length];
+      if (glitter && Math.sin(this.clock * 5 + i * 2.4) > 0.86) hue = glitter;
+      if (spikes && i % 2 === 1) {
+        this.matrix.makeScale(radius * taper, radius * taper * 0.9, radius * taper);
+        this.spikes.add(this.matrix.setPosition(link.x, radius * taper * 2.1, link.z), spikes);
+      }
       if (blink) hue = WHITE;
       else if (piercing) hue = this.tint.copy(GOLD).lerp(WHITE, 0.35 + 0.35 * Math.sin(this.clock * 14 - i * 0.7));
       this.ball(this.links, link.x, radius * taper * 0.9, link.z, radius * taper, hue);
     }
 
     const head = snake.links[0];
-    const dizzy = !isPlayer && state.active.hypnosis > 0;
+    const dizzy = !isPlayer && snake.kind !== "friend" && state.active.hypnosis > 0;
     const forward = snake.heading;
     for (const side of [-0.62, 0.62]) {
       const angle = forward + side;
@@ -356,9 +390,23 @@ export class SnakeScene {
     }
   }
 
-  private drawLabels(state: SnakeState, dt: number): void {
+  /** The names of friends. Whoever is out of sight waits at the edge, on the side where they are. */
+  private drawFriendLabels(friends: readonly FriendSnake[]): void {
+    for (const { friend, snake } of friends) {
+      const head = snake.links[0];
+      const at = this.labels.project(head.x, snakeRadius(snake) * 2.6 + 1.5, head.z);
+      const x = Math.min(this.labels.width - 58, Math.max(58, at.x));
+      const y = Math.min(this.labels.height - 130, Math.max(140, at.y));
+      const isAway = Math.hypot(x - at.x, y - at.y) > 24;
+      const { text, size } = this.labels.fitted(`♥ ${friend.name}`, isAway ? 104 : 150, isAway ? 13 : 15, 10);
+      this.labels.write(text, { x, y }, size, "#ffffff", FRIEND_PILL);
+    }
+  }
+
+  private drawLabels(state: SnakeState, friends: readonly FriendSnake[], dt: number): void {
     const { player, boss } = state;
     this.labels.begin();
+    this.drawFriendLabels(friends);
     for (const snake of [...state.rivals, player]) {
       const head = snake.links[0];
       const radius = snakeRadius(snake);
@@ -388,15 +436,31 @@ export class SnakeScene {
     this.labels.drawFloats(dt);
   }
 
-  draw(state: SnakeState, events: readonly SnakeEvent[], dt: number): void {
+  /** One picture of the meadow. `others` are the friends who play beside the player. */
+  draw(state: SnakeState, events: readonly SnakeEvent[], dt: number, others: readonly Fellow<"snakes">[] = []): void {
     this.clock += dt;
     this.react(state, events);
+    // Friends go on also while this game is paused.
+    const now = performance.now();
+    const friends = this.friends.update(others, Math.min(0.1, (now - this.drawnAt) / 1000), now);
+    this.drawnAt = now;
     const head = state.player.links[0];
     const follow = Math.min(1, dt * 7);
     this.aim(this.view.x + (head.x - this.view.x) * follow, this.view.z + (head.z - this.view.z) * follow);
 
-    const batches = [this.creatures, this.links, this.eyes, this.pupils, this.fruits, this.leaves, this.coins, this.gems];
+    const batches = [
+      this.creatures,
+      this.links,
+      this.eyes,
+      this.pupils,
+      this.fruits,
+      this.leaves,
+      this.coins,
+      this.gems,
+      this.spikes,
+    ];
     for (const batch of batches) batch.begin();
+    for (const { friend, snake } of friends) this.drawSnake(state, snake, SKIN_PAINTS[friend.worn.snake]);
     for (const rival of state.rivals) this.drawSnake(state, rival);
     this.crown.visible = state.boss !== null && state.status !== "won";
     if (state.boss && state.status !== "won") this.drawSnake(state, state.boss);
@@ -421,7 +485,7 @@ export class SnakeScene {
     }
     this.sparks.draw(dt);
     this.renderer.render(this.scene, this.camera);
-    this.drawLabels(state, dt);
+    this.drawLabels(state, friends, dt);
   }
 
   dispose(): void {

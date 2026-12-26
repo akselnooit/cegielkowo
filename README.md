@@ -10,6 +10,14 @@ village and trade with the villages of others.
 - **World:** every player has one village. Zoom out far enough and the villages of all others appear around it.
 - **Trade:** two villages with a market can trade. Wagons pulled by creatures drive between them and bring
   bricks: at most 100 a day while nobody plays, faster while somebody does.
+- **Together:** up to three players of the same game see each other while they play: snakes on one meadow, cars on
+  one road, nine lanes side by side, and figures beside the pets they look after. It is only there to be looked at;
+  nobody can eat, push or beat anybody else.
+- **Looks:** gold buys other snakes, cars, uniforms and hats. They change how things look and never how well one
+  plays.
+- **Who plays:** beside the map is a list of everybody who plays right now. A touch shows where they are.
+- **Friends:** a link or a QR code invites a friend. When the friend founds a village, a gift with gold and bricks
+  waits for whoever sent the link. The game counts friends, but it does not write down who they are.
 - **On foot:** every player has a figure to dress up and can walk through the own village and those of others.
   Whoever is there at the same time can meet: wave, jump, do jumping jacks and somersaults, and send each other
   pictures. There is no text chat.
@@ -44,8 +52,11 @@ npm test
   connection, and each has a number, so none counts twice.
 - **Time instead of timers.** Stores and wagons are worked out from the time that has passed. Nothing runs in the
   background, and nothing is lost when the server restarts.
-- **Meeting without a game server.** Devices listen to a stream of events (`/api/live`) and tell where their figure
-  is with small requests. Who is in the world lives only in memory.
+- **Meeting without a game server.** Devices listen to a stream of events (`/api/live` in the world,
+  `/api/together` in a game) and tell where they are with small requests. Who is there lives only in memory.
+- **Side by side, not one game.** Everybody plays by their own rules on their own device, and only a few numbers go
+  to the others: the head of a snake, the place of a car, the lane of a squad. The rest is worked out again there,
+  so a slow line never holds up a game.
 - **Many villages, few draw calls.** All pieces of the same shape are drawn in one call. From far away villages
   turn into a map with one or two shapes for each building.
 
