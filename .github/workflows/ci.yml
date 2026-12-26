@@ -1,0 +1,169 @@
+name: CI
+
+# Every pull request is checked. A merge to main is checked once more and then released: GitHub builds the
+# image, and the server fetches it by itself (deploy/README.md). This repository is public, so nothing here
+# may ever run on the server at home.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  checks:
+    name: Types & lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint -- --max-warnings=0
+
+  test-memory:
+    name: Tests (database in memory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  test-postgres:
+    name: Tests (PostgreSQL 18)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
+
+  image:
+    name: Container starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: game
+          build-args: APP_VERSION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start it the way the server does and look at its health
+        run: |
+          docker run --detach --name game --network host --read-only --tmpfs /tmp --tmpfs /app/.next/cache \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --env DATABASE_URL=postgres://test:test@127.0.0.1:5432/test game
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health | grep '"database":true'; then
+              curl -fsS -o /dev/null http://127.0.0.1:3000/login
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs game
+          exit 1
+
+  release:
+    name: Release
+    if: github.event_name == 'push'
+    needs: [checks, test-memory, test-postgres, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          build-args: APP_VERSION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Wait until the server runs this version
+        env:
+          PUBLIC_URL: ${{ secrets.PUBLIC_URL }}
+        run: |
+          if [ -z "$PUBLIC_URL" ]; then
+            echo "::notice::The secret PUBLIC_URL is not set, so nobody checks whether the server has updated."
+            exit 0
+          fi
+          for _ in $(seq 1 60); do
+            if curl -fsS --max-time 10 "$PUBLIC_URL/api/health" 2>/dev/null | grep -q "$GITHUB_SHA"; then
+              echo "The server runs this version."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The server has not started this version within ten minutes."
+          exit 1

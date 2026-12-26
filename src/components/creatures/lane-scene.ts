@@ -1,0 +1,597 @@
+import * as THREE from "three";
+import { CREATURE_COLORS, CreatureBatch, DARK, WHITE } from "@/components/shared/creature-figure";
+import { LabelLayer, Sparks } from "@/components/shared/effects";
+import { FigureBatch, PartBatch } from "@/components/shared/part-batch";
+import {
+  LANES,
+  SPAWN_Z,
+  type CreatureSize,
+  type Entity,
+  type GameEvent,
+  type GameState,
+  type Lane,
+  type WeaponId,
+} from "@/lib/lane-game";
+
+const LANE_WIDTH = 2.7;
+const MAX_SQUAD_DRAWN = 60;
+const MAX_STATUE_DRAWN = 9;
+const CARPET_SPEED = 34;
+
+const color = (hex: number) => new THREE.Color(hex);
+
+const SKY = 0xd8e6e4;
+const GOLD = color(0xf0b32e);
+const SKIN = color(0xf1c9a5);
+const TUNIC = color(0xb86443);
+const HELMET = color(0x8d9aa3);
+const BOOTS = color(0x4a3a2e);
+const WEAPON_COLORS: Record<WeaponId, THREE.Color> = { bow: color(0x7a4a24), blaster: color(0x3f7f8f) };
+/** Helmet, head, body, two boots, weapon, two eyes. */
+const SOLDIER_COLORS: Record<WeaponId, THREE.Color[]> = {
+  bow: [HELMET, SKIN, TUNIC, BOOTS, BOOTS, WEAPON_COLORS.bow, DARK, DARK],
+  blaster: [HELMET, SKIN, TUNIC, BOOTS, BOOTS, WEAPON_COLORS.blaster, DARK, DARK],
+};
+
+const SPELL = color(0x8a83a3);
+const CREATURE_SCALE: Record<CreatureSize, number> = { small: 0.72, medium: 1.05, big: 1.5, boss: 2.7 };
+
+const STAR = color(0xffd766);
+const LEAF = color(0x6fae7b);
+
+/** Someone who no longer takes part in the rules: a happy creature or a soldier on the way out or in. */
+interface Walker {
+  kind: "creature" | "soldier";
+  x: number;
+  y: number;
+  z: number;
+  toX: number;
+  toZ: number;
+  speed: number;
+  scale: number;
+  hue: THREE.Color;
+  delay: number;
+  phase: number;
+}
+
+interface Prop {
+  group: THREE.Group;
+  roll?: THREE.Object3D;
+  carpet?: THREE.Mesh;
+  unrolled: number;
+}
+
+export function laneX(lane: number): number {
+  return (lane - 1) * LANE_WIDTH;
+}
+
+function hueOf(entity: Entity): THREE.Color {
+  return CREATURE_COLORS[entity.id % CREATURE_COLORS.length];
+}
+
+/** Seats of the squad: a sunflower pattern, dense enough for a crowd to stay in its lane. */
+function seat(index: number, total: number): [number, number] {
+  const spread = Math.min(0.46, 1.75 / Math.sqrt(total));
+  // The first seat is the middle one, so small squads of two or three are moved back to the centre.
+  if (total < 4) return [(index - (total - 1) / 2) * 0.55, index % 2 === 0 ? 0 : -0.35];
+  const radius = spread * Math.sqrt(index);
+  const angle = index * 2.39996;
+  return [Math.cos(angle) * radius, Math.sin(angle) * radius];
+}
+
+export class LaneScene {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly labels: LabelLayer;
+  private readonly sparks: Sparks;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 140);
+  private readonly soldiers: FigureBatch;
+  private readonly creatures: CreatureBatch;
+  private readonly stars: PartBatch;
+  private readonly shafts: PartBatch;
+  private readonly tiles: PartBatch;
+  private readonly crown: THREE.Mesh;
+  private readonly disposables: { dispose(): void }[] = [];
+  private readonly props = new Map<number, Prop>();
+  private readonly shownX = new Map<number, number>();
+  private readonly kit: {
+    pedestal: THREE.BufferGeometry;
+    roll: THREE.BufferGeometry;
+    rollEnd: THREE.BufferGeometry;
+    carpet: THREE.BufferGeometry;
+    gold: THREE.Material;
+    cloth: THREE.Material;
+    trim: THREE.Material;
+  };
+  private walkers: Walker[] = [];
+  private clock = 0;
+  private readonly matrix = new THREE.Matrix4();
+  private readonly mixed = Array.from({ length: 12 }, () => new THREE.Color());
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    labelCanvas: HTMLCanvasElement,
+    private weapon: WeaponId
+  ) {
+    this.labels = new LabelLayer(labelCanvas, this.camera);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.scene.background = new THREE.Color(SKY);
+    this.scene.fog = new THREE.Fog(SKY, 38, 82);
+
+    this.kit = {
+      pedestal: this.keep(new THREE.CylinderGeometry(1.02, 1.14, 0.34, 24)),
+      roll: this.keep(new THREE.CylinderGeometry(0.62, 0.62, 1.9, 24).rotateZ(Math.PI / 2)),
+      rollEnd: this.keep(new THREE.CylinderGeometry(0.42, 0.42, 2.0, 24).rotateZ(Math.PI / 2)),
+      carpet: this.keep(new THREE.PlaneGeometry(1.9, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5)),
+      gold: this.keep(new THREE.MeshStandardMaterial({ color: GOLD, metalness: 0.35, roughness: 0.35 })),
+      cloth: this.keep(new THREE.MeshLambertMaterial({ color: 0xb8443f })),
+      trim: this.keep(new THREE.MeshLambertMaterial({ color: 0xf0c94b })),
+    };
+
+    this.addLight();
+    this.addLandscape();
+    this.soldiers = this.createSoldiers();
+    this.creatures = this.keep(new CreatureBatch(this.scene, 110));
+    this.sparks = this.keep(new Sparks(this.scene));
+    this.stars = this.batch(new THREE.OctahedronGeometry(0.15), 200, { glow: true });
+    this.shafts = this.batch(new THREE.BoxGeometry(0.045, 0.045, 0.75), 200, { glow: true });
+    this.tiles = this.batch(new THREE.BoxGeometry(1.7, 1.15, 0.18), 60);
+
+    this.crown = new THREE.Mesh(
+      this.keep(new THREE.CylinderGeometry(0.34, 0.24, 0.26, 7, 1, true)),
+      this.keep(
+        new THREE.MeshStandardMaterial({
+          color: GOLD,
+          metalness: 0.35,
+          roughness: 0.35,
+          side: THREE.DoubleSide,
+        })
+      )
+    );
+    this.crown.visible = false;
+    this.scene.add(this.crown);
+  }
+
+  private keep<T extends { dispose(): void }>(item: T): T {
+    this.disposables.push(item);
+    return item;
+  }
+
+  private batch(geometry: THREE.BufferGeometry, capacity: number, { glow = false } = {}): PartBatch {
+    const material = glow ? new THREE.MeshBasicMaterial() : new THREE.MeshLambertMaterial();
+    const batch = this.keep(new PartBatch(geometry, material, capacity, !glow));
+    this.scene.add(batch.mesh);
+    return batch;
+  }
+
+  private addLight(): void {
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c79a, 1.9));
+    const sun = this.keep(new THREE.DirectionalLight(0xfff1d6, 2.1));
+    sun.position.set(-9, 20, 9);
+    sun.target.position.set(0, 0, -14);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.bias = -0.002;
+    const box = sun.shadow.camera;
+    box.left = -13;
+    box.right = 13;
+    box.top = 26;
+    box.bottom = -22;
+    box.near = 1;
+    box.far = 70;
+    this.scene.add(sun, sun.target);
+  }
+
+  private addLandscape(): void {
+    const add = (geometry: THREE.BufferGeometry, hex: number, place: [number, number, number]) => {
+      const mesh = new THREE.Mesh(
+        this.keep(geometry),
+        this.keep(new THREE.MeshLambertMaterial({ color: hex }))
+      );
+      mesh.position.set(...place);
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      return mesh;
+    };
+    add(new THREE.PlaneGeometry(160, 160).rotateX(-Math.PI / 2), 0xa3c283, [0, -0.02, -40]);
+    const laneLength = SPAWN_Z + 14;
+    const lane = new THREE.PlaneGeometry(LANE_WIDTH - 0.35, laneLength).rotateX(-Math.PI / 2);
+    for (const index of LANES) {
+      add(lane, 0xead9b4, [laneX(index), 0, 10 - laneLength / 2]);
+    }
+
+    const stones = this.batch(new THREE.BoxGeometry(0.3, 0.24, 1.0), 200);
+    const trunks = this.batch(new THREE.CylinderGeometry(0.16, 0.22, 1, 7), 60);
+    const crowns = this.batch(new THREE.ConeGeometry(1.15, 2.9, 8), 60);
+    const stone = color(0xc9bda6);
+    for (let z = 4; z > -SPAWN_Z; z -= 1.7) {
+      for (const edge of [-1.5, -0.5, 0.5, 1.5]) {
+        stones.add(this.matrix.makeTranslation(edge * LANE_WIDTH, 0.1, z), stone);
+      }
+    }
+    const greens = [0x5f8f5b, 0x6f9f62, 0x4f7f55].map(color);
+    const trunk = color(0x7a5a3c);
+    for (let i = 0; i < 48; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const away = 6.6 + ((i * 37) % 11);
+      const z = 1 - i * 1.35;
+      const size = 0.8 + ((i * 13) % 7) / 10;
+      this.matrix.makeScale(size, size, size).setPosition(side * away, 0.5 * size, z);
+      trunks.add(this.matrix, trunk);
+      this.matrix.makeScale(size, size, size).setPosition(side * away, 2.3 * size, z);
+      crowns.add(this.matrix, greens[i % greens.length]);
+    }
+    for (const batch of [stones, trunks, crowns]) batch.end();
+
+    const hill = new THREE.SphereGeometry(16, 24, 12);
+    for (const [x, y, z] of [
+      [-24, -9, -66],
+      [4, -11, -72],
+      [28, -8, -68],
+    ]) {
+      add(hill, 0x93b37c, [x, y, z]);
+    }
+    const arch = new THREE.TorusGeometry(1.25, 0.24, 8, 18, Math.PI);
+    for (const index of LANES) add(arch, 0x8a83a3, [laneX(index), 0.1, -SPAWN_Z + 1]);
+  }
+
+  private createSoldiers(): FigureBatch {
+    const batch = new FigureBatch(this.scene, MAX_SQUAD_DRAWN + 90);
+    batch.addPart(new THREE.SphereGeometry(0.215, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), [0, 1.0, 0]);
+    batch.addPart(new THREE.SphereGeometry(0.19, 12, 10), [0, 0.96, 0]);
+    batch.addPart(new THREE.CapsuleGeometry(0.2, 0.24, 4, 10), [0, 0.52, 0]);
+    batch.addPart(new THREE.BoxGeometry(0.14, 0.24, 0.2), [-0.1, 0.12, 0], { swing: 1 });
+    batch.addPart(new THREE.BoxGeometry(0.14, 0.24, 0.2), [0.1, 0.12, 0], { swing: -1 });
+    batch.addPart(
+      this.weapon === "bow"
+        ? new THREE.TorusGeometry(0.4, 0.045, 6, 14, Math.PI).rotateZ(-Math.PI / 2).rotateY(Math.PI / 2 - 0.9)
+        : new THREE.BoxGeometry(0.12, 0.14, 0.52),
+      this.weapon === "bow" ? [0.2, 0.66, -0.1] : [0.22, 0.6, -0.26]
+    );
+    for (const side of [-0.075, 0.075]) {
+      batch.addPart(new THREE.SphereGeometry(0.035, 8, 6), [side, 0.92, -0.18], { castShadow: false });
+    }
+    return batch;
+  }
+
+  resize(width: number, height: number, pixelRatio: number): void {
+    const ratio = Math.min(2, pixelRatio);
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(width, height, false);
+    this.labels.resize(width, height, ratio);
+
+    const aspect = width / height;
+    this.camera.aspect = aspect;
+    this.camera.fov = aspect < 1 ? 62 : 46;
+    // All three lanes have to fit at the line of the squad, on a phone held upright as well.
+    const halfWidth = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * aspect;
+    const distance = Math.max(13, (LANE_WIDTH * 1.75) / halfWidth);
+    this.camera.position.set(0, distance * 0.66, distance * 0.76);
+    this.camera.lookAt(0, 0, aspect < 1 ? -9.5 : -8);
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+  }
+
+  /** The lane under a point of the screen, given in pixels from the left edge. */
+  laneAtScreen(x: number): Lane {
+    const left = this.labels.project(laneX(0), 0, 0).x;
+    const right = this.labels.project(laneX(2), 0, 0).x;
+    const place = ((x - left) / (right - left)) * 2;
+    return Math.min(2, Math.max(0, Math.round(place))) as Lane;
+  }
+
+  private statueSeat(index: number, total: number): [number, number] {
+    const columns = Math.min(3, total);
+    const rows = Math.ceil(total / columns);
+    const row = Math.floor(index / columns);
+    const inRow = row === rows - 1 ? total - row * columns : columns;
+    return [((index % columns) - (inRow - 1) / 2) * 0.52, (row - (rows - 1) / 2) * 0.5];
+  }
+
+  private react(state: GameState, events: readonly GameEvent[]): void {
+    const squadX = laneX(state.x);
+    for (const event of events) {
+      if (event.type === "shot" || event.type === "won" || event.type === "lost") continue;
+      const { entity } = event;
+      const x = this.shownX.get(entity.id) ?? laneX(entity.lane);
+      const z = -entity.z;
+      const scale = CREATURE_SCALE[entity.size];
+      if (event.type === "hit") {
+        if (entity.kind === "statue") this.sparks.burst(x, 1.3, z, GOLD, 3, 2.4);
+        else if (entity.kind === "roll") this.sparks.burst(x, 0.9, z + 0.6, STAR, 2, 2);
+        else this.sparks.burst(x, 0.8 * scale, z + 0.5 * scale, STAR, 1, 2);
+      } else if (event.type === "tamed") {
+        this.sparks.burst(x, 0.8 * scale, z, hueOf(entity), entity.size === "boss" ? 70 : 9, entity.size === "boss" ? 7 : 3);
+        const side = x === 0 ? (entity.id % 2 === 0 ? -1 : 1) : Math.sign(x);
+        this.walkers.push({
+          kind: "creature",
+          x,
+          y: 0,
+          z,
+          toX: side * 13,
+          toZ: z - 3,
+          speed: 6.5,
+          scale,
+          hue: hueOf(entity),
+          delay: 0,
+          phase: entity.id,
+        });
+      } else if (event.type === "opened") {
+        this.sparks.burst(x, 0.8, z, STAR, 26, 5);
+      } else if (event.type === "freed") {
+        this.sparks.burst(x, 1.1, z, GOLD, 46, 5);
+        this.labels.float(`+${entity.value}`, x, 2.2, z, true);
+        const shown = Math.min(MAX_STATUE_DRAWN, entity.value);
+        for (let i = 0; i < shown; i++) {
+          const [dx, dz] = this.statueSeat(i, shown);
+          this.walkers.push({
+            kind: "soldier",
+            x: x + dx,
+            y: 0,
+            z: z + dz,
+            toX: squadX,
+            toZ: -0.6,
+            speed: 17,
+            scale: 1,
+            hue: TUNIC,
+            delay: i * 0.05,
+            phase: i,
+          });
+        }
+      } else if (event.type === "collected") {
+        this.sparks.burst(x, 1, -0.4, LEAF, 10, 3.4);
+        this.labels.float(`+${entity.value}`, x, 1.9, 0, true);
+      } else if (event.type === "caught") {
+        this.sparks.burst(squadX, 0.9, 0, WHITE, 10, 3);
+        this.labels.float(`−${event.lost}`, squadX, 1.9, 0, false);
+        for (let i = 0; i < Math.min(5, event.lost); i++) {
+          this.walkers.push({
+            kind: "soldier",
+            x: squadX + (i - 2) * 0.3,
+            y: 0,
+            z: 0.6,
+            toX: squadX + (i - 2) * 1.2,
+            toZ: 13,
+            speed: 6,
+            scale: 1,
+            hue: TUNIC,
+            delay: i * 0.08,
+            phase: i,
+          });
+        }
+        if (entity.size !== "boss") {
+          this.walkers.push({
+            kind: "creature",
+            x,
+            y: 0,
+            z,
+            toX: x * 1.4,
+            toZ: 14,
+            speed: 6,
+            scale,
+            hue: SPELL,
+            delay: 0,
+            phase: entity.id,
+          });
+        }
+      }
+    }
+  }
+
+  private syncProps(state: GameState, dt: number): void {
+    const present = new Set<number>();
+    for (const entity of state.entities) {
+      if (entity.kind !== "statue" && entity.kind !== "roll") continue;
+      present.add(entity.id);
+      let prop = this.props.get(entity.id);
+      if (!prop) {
+        prop = entity.kind === "statue" ? this.createStatueBase() : this.createRoll();
+        this.scene.add(prop.group);
+        this.props.set(entity.id, prop);
+      }
+      prop.group.position.set(laneX(entity.lane), 0, -entity.z);
+      if (!prop.roll || !prop.carpet) continue;
+      if (!entity.opened) {
+        prop.roll.rotation.x += (entity.speed / 0.62) * dt;
+        continue;
+      }
+      prop.unrolled = Math.min(entity.z, prop.unrolled + CARPET_SPEED * dt);
+      const left = 1 - prop.unrolled / Math.max(1, entity.z);
+      prop.carpet.visible = true;
+      prop.carpet.scale.z = Math.max(0.01, prop.unrolled);
+      prop.roll.visible = left > 0.02;
+      prop.roll.position.set(0, 0.62 * (0.35 + 0.65 * left), prop.unrolled);
+      prop.roll.scale.set(1, 0.35 + 0.65 * left, 0.35 + 0.65 * left);
+      prop.roll.rotation.x += (CARPET_SPEED / 0.62) * dt;
+    }
+    for (const [id, prop] of this.props) {
+      if (present.has(id)) continue;
+      this.scene.remove(prop.group);
+      this.props.delete(id);
+    }
+  }
+
+  private createStatueBase(): Prop {
+    const group = new THREE.Group();
+    const base = new THREE.Mesh(this.kit.pedestal, this.kit.gold);
+    base.position.y = 0.17;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    group.add(base);
+    return { group, unrolled: 0 };
+  }
+
+  private createRoll(): Prop {
+    const group = new THREE.Group();
+    const roll = new THREE.Group();
+    const cloth = new THREE.Mesh(this.kit.roll, this.kit.cloth);
+    cloth.castShadow = true;
+    roll.add(cloth, new THREE.Mesh(this.kit.rollEnd, this.kit.trim));
+    roll.position.y = 0.62;
+    const carpet = new THREE.Mesh(this.kit.carpet, this.kit.cloth);
+    carpet.position.y = 0.03;
+    carpet.receiveShadow = true;
+    carpet.visible = false;
+    group.add(roll, carpet);
+    return { group, roll, carpet, unrolled: 0 };
+  }
+
+  private drawSquad(state: GameState, moving: boolean): void {
+    const shown = Math.min(MAX_SQUAD_DRAWN, state.squad);
+    const recoil = Math.max(0, Math.sin(this.clock * 12)) * 0.03;
+    const base = laneX(state.x);
+    for (let i = 0; i < shown; i++) {
+      const [dx, dz] = seat(i, shown);
+      this.soldiers.add(
+        {
+          x: base + dx,
+          y: state.status === "won" ? Math.abs(Math.sin(this.clock * 7 + i)) * 0.45 : 0,
+          z: dz + (state.status === "playing" ? recoil : 0),
+          scale: 0.95,
+          turn: state.status === "won" ? Math.PI : 0,
+          stride: moving ? this.clock * 16 + i : 0,
+        },
+        SOLDIER_COLORS[this.weapon]
+      );
+    }
+  }
+
+  /** Gold comes off piece by piece, so the crowd inside the statue shows more with every hit. */
+  private drawStatue(entity: Entity): void {
+    const shown = Math.min(MAX_STATUE_DRAWN, entity.value);
+    const colors = SOLDIER_COLORS[this.weapon];
+    const pieces = shown * colors.length;
+    const bare = Math.floor((1 - entity.hp / entity.maxHp) * pieces);
+    const look = this.mixed.slice(0, colors.length);
+    for (let i = 0; i < shown; i++) {
+      const [dx, dz] = this.statueSeat(i, shown);
+      colors.forEach((own, part) => {
+        const order = ((i * colors.length + part) * 7) % pieces;
+        look[part].copy(order < bare ? own : GOLD);
+      });
+      this.soldiers.add(
+        { x: laneX(entity.lane) + dx, y: 0.34, z: -entity.z + dz, scale: 1, turn: Math.PI, stride: 0 },
+        look
+      );
+    }
+  }
+
+  private drawEntities(state: GameState, dt: number): void {
+    this.crown.visible = false;
+    for (const entity of state.entities) {
+      const goal = laneX(entity.lane);
+      const before = this.shownX.get(entity.id) ?? goal;
+      const x = before + (goal - before) * Math.min(1, dt * 6);
+      this.shownX.set(entity.id, x);
+      if (entity.kind === "statue" && entity.hp > 0) {
+        this.drawStatue(entity);
+      } else if (entity.kind === "pickup") {
+        const bob = Math.sin(this.clock * 5 + entity.id) * 0.06;
+        this.tiles.add(this.matrix.makeTranslation(x, 0.85 + bob, -entity.z), LEAF);
+      } else if (entity.kind === "creature" && entity.hp > 0) {
+        const scale = CREATURE_SCALE[entity.size];
+        const stride = this.clock * (entity.size === "boss" ? 6 : 11) + entity.id;
+        const hop = Math.abs(Math.sin(stride)) * 0.12 * scale;
+        // The own colour of a creature comes back as the spell wears off.
+        const body = this.mixed[10].copy(SPELL).lerp(hueOf(entity), 0.75 * (1 - entity.hp / entity.maxHp));
+        this.creatures.add({ x, y: hop, z: -entity.z, scale, turn: 0, stride }, body);
+        if (entity.size === "boss") {
+          this.crown.visible = true;
+          this.crown.position.set(x, hop + 1.52 * scale, -entity.z);
+          this.crown.scale.setScalar(scale);
+        }
+      }
+    }
+    if (this.shownX.size > state.entities.length) {
+      const present = new Set(state.entities.map((entity) => entity.id));
+      for (const id of this.shownX.keys()) if (!present.has(id)) this.shownX.delete(id);
+    }
+  }
+
+  private drawShots(state: GameState): void {
+    const perShot = Math.min(12, state.squad);
+    const straight = new THREE.Quaternion();
+    const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.clock * 9, this.clock * 7, 0));
+    const place = new THREE.Vector3();
+    const size = new THREE.Vector3(1, 1, 1);
+    for (const shot of state.shots) {
+      for (let i = 0; i < perShot; i++) {
+        const seed = shot.id * 31 + i * 17;
+        const spread = perShot === 1 ? 0 : (((seed * 13) % 100) / 100 - 0.5) * 1.7;
+        const z = -shot.z + ((seed * 29) % 100) / 100;
+        if (z > 0) continue;
+        place.set(laneX(shot.lane) + spread, 0.75 + ((seed * 7) % 40) / 100, z);
+        this.stars.add(this.matrix.compose(place, turn, size), STAR);
+        if (this.weapon === "bow") {
+          place.z += 0.4;
+          this.shafts.add(this.matrix.compose(place, straight, size), WEAPON_COLORS.bow);
+        }
+      }
+    }
+  }
+
+  private drawWalkers(dt: number): void {
+    this.walkers = this.walkers.filter((walker) => {
+      if (walker.delay > 0) walker.delay -= dt;
+      const dx = walker.toX - walker.x;
+      const dz = walker.toZ - walker.z;
+      const left = Math.hypot(dx, dz);
+      const step = walker.delay > 0 ? 0 : walker.speed * dt;
+      if (left <= step) return false;
+      walker.x += (dx / left) * step;
+      walker.z += (dz / left) * step;
+      const stride = this.clock * 15 + walker.phase;
+      const heading = Math.atan2(dx, dz);
+      if (walker.kind === "creature") {
+        const y = Math.abs(Math.sin(this.clock * 9 + walker.phase)) * 0.6;
+        // Turned halfway to the camera, so that the happy face stays visible.
+        this.creatures.add({ ...walker, y, turn: heading * 0.5, stride }, walker.hue);
+      } else {
+        this.soldiers.add({ ...walker, turn: heading + Math.PI, stride }, SOLDIER_COLORS[this.weapon]);
+      }
+      return true;
+    });
+  }
+
+  private drawLabels(state: GameState, dt: number): void {
+    this.labels.begin();
+    for (const entity of [...state.entities].sort((p, q) => q.z - p.z)) {
+      const x = this.shownX.get(entity.id) ?? laneX(entity.lane);
+      if (entity.kind === "pickup") {
+        const at = this.labels.project(x, 0.85, -entity.z + 0.1);
+        this.labels.write(`+${entity.value}`, at, at.scale * 0.85, "#ffffff", null);
+      } else if (entity.hp > 0 && (entity.kind !== "creature" || entity.size === "big" || entity.size === "boss")) {
+        const top =
+          entity.kind === "statue" ? 2.1 : entity.kind === "roll" ? 1.75 : CREATURE_SCALE[entity.size] * 1.95;
+        const at = this.labels.project(x, top, -entity.z);
+        const pill = entity.kind === "creature" ? "rgba(92, 84, 122, 0.92)" : "rgba(28, 27, 25, 0.82)";
+        this.labels.write(String(entity.hp), at, Math.max(13, at.scale * 0.55), "#ffffff", pill);
+      }
+    }
+    this.labels.drawFloats(dt);
+  }
+
+  draw(state: GameState, events: readonly GameEvent[], dt: number): void {
+    this.clock += dt;
+    this.react(state, events);
+    const batches = [this.soldiers, this.creatures, this.stars, this.shafts, this.tiles];
+    for (const batch of batches) batch.begin();
+    this.syncProps(state, dt);
+    this.drawSquad(state, Math.abs(state.targetLane - state.x) > 0.02);
+    this.drawEntities(state, dt);
+    this.drawShots(state);
+    this.drawWalkers(dt);
+    this.sparks.draw(dt);
+    for (const batch of batches) batch.end();
+    this.renderer.render(this.scene, this.camera);
+    this.drawLabels(state, dt);
+  }
+
+  dispose(): void {
+    this.soldiers.dispose();
+    for (const item of this.disposables) item.dispose();
+    this.renderer.dispose();
+  }
+}

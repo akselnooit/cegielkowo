@@ -1,0 +1,28 @@
+/** What a device knows about the world. The server sends it and the device draws it. */
+
+import type { TradeBook } from "@/lib/trade";
+import type { Village } from "@/lib/village";
+import type { Wallet } from "@/lib/wallet";
+
+/** The village of the player with everything only its owner may know. */
+export interface Home {
+  id: number;
+  name: string;
+  slot: number;
+  village: Village;
+  book: TradeBook;
+  /** Numbers of the villages it trades with. */
+  partners: number[];
+  wallet: Wallet;
+  /** The clock of the server when this was read, in milliseconds. */
+  now: number;
+}
+
+/** Somebody else's village, as everybody may see it. */
+export interface Neighbour {
+  id: number;
+  name: string;
+  slot: number;
+  village: Village;
+  partners: number[];
+}

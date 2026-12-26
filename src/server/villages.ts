@@ -1,0 +1,345 @@
+import { and, asc, count, eq, inArray, max, or, sql } from "drizzle-orm";
+import { emptied, inStore, settled, type TradeBook } from "@/lib/trade";
+import {
+  canChoose,
+  construction,
+  floorOf,
+  fullPrice,
+  gatheredAfter,
+  isBuildingId,
+  resourceOf,
+  siteAt,
+  type BuildingId,
+  type Village,
+} from "@/lib/village";
+import { nameKey } from "@/lib/village-name";
+import type { Wallet } from "@/lib/wallet";
+import type { Home, Neighbour } from "@/lib/world-view";
+import { stepsBetween } from "@/lib/world";
+import { getDb, schema, type Executor } from "@/server/db";
+
+const { players, villages, sites, trades } = schema;
+
+/** The most villages a player sees at once: the closest ones, and those it trades with. */
+const MOST_NEIGHBOURS = 60;
+const HOUR = 3_600_000;
+
+const villageColumns = {
+  id: villages.id,
+  name: villages.name,
+  slot: villages.slot,
+  earned: villages.tradeEarned,
+  taken: villages.tradeTaken,
+  settledAt: villages.tradeSettledAt,
+  seenAt: villages.seenAt,
+};
+
+interface VillageRow {
+  id: number;
+  name: string;
+  slot: number;
+  book: TradeBook;
+}
+
+function rowOf(row: {
+  id: number;
+  name: string;
+  slot: number;
+  earned: number;
+  taken: number;
+  settledAt: Date;
+  seenAt: Date;
+}): VillageRow {
+  const { id, name, slot, earned, taken, settledAt, seenAt } = row;
+  return { id, name, slot, book: { earned, taken, settledAt: settledAt.getTime(), seenAt: seenAt.getTime() } };
+}
+
+export async function hasVillage(playerId: number): Promise<boolean> {
+  const db = await getDb();
+  const [row] = await db.select({ id: villages.id }).from(villages).where(eq(villages.ownerId, playerId));
+  return Boolean(row);
+}
+
+/** The village of a player. Inside a change nobody else may touch it until the change is done. */
+async function ownVillage(db: Executor, playerId: number, lock = false): Promise<VillageRow | null> {
+  const query = db.select(villageColumns).from(villages).where(eq(villages.ownerId, playerId));
+  const [row] = lock ? await query.for("update") : await query;
+  return row ? rowOf(row) : null;
+}
+
+async function partnersOf(db: Executor, villageId: number): Promise<number[]> {
+  const rows = await db
+    .select({ first: trades.firstId, second: trades.secondId })
+    .from(trades)
+    .where(or(eq(trades.firstId, villageId), eq(trades.secondId, villageId)))
+    .orderBy(asc(trades.createdAt), asc(trades.firstId), asc(trades.secondId));
+  return rows.map(({ first, second }) => (first === villageId ? second : first));
+}
+
+async function readSites(db: Executor, villageId: number, now: Date): Promise<Village> {
+  const rows = await db.select().from(sites).where(eq(sites.villageId, villageId)).orderBy(asc(sites.plot));
+  return rows.flatMap(({ plot, building, bricks, gatheringSince }) => {
+    if (!isBuildingId(building)) return [];
+    const { floor } = construction(building, bricks);
+    const hours = (now.getTime() - gatheringSince.getTime()) / HOUR;
+    return [{ plot, building, bricks, gathered: building === "market" ? 0 : gatheredAfter(building, floor, hours) }];
+  });
+}
+
+export function marketFloor(village: Village): number {
+  return Math.max(0, ...village.filter((site) => site.building === "market").map(floorOf));
+}
+
+/** A village with everything on it and its book kept up to now. */
+async function readHome(db: Executor, row: VillageRow, wallet: Wallet, now: Date): Promise<Home> {
+  const village = await readSites(db, row.id, now);
+  const partners = await partnersOf(db, row.id);
+  const book = settled(row.book, marketFloor(village), partners.length, now.getTime());
+  return {
+    id: row.id,
+    name: row.name,
+    slot: row.slot,
+    village: village.map((site) => (site.building === "market" ? { ...site, gathered: inStore(book) } : site)),
+    book,
+    partners,
+    wallet,
+    now: now.getTime(),
+  };
+}
+
+async function walletOf(db: Executor, playerId: number, lock = false): Promise<Wallet> {
+  const query = db
+    .select({ gold: players.gold, bricks: players.bricks })
+    .from(players)
+    .where(eq(players.id, playerId));
+  const [wallet] = lock ? await query.for("update") : await query;
+  return wallet;
+}
+
+/** The village of a player as it is now, or null when it has not been founded yet. */
+export async function homeOf(playerId: number, now = new Date()): Promise<Home | null> {
+  const db = await getDb();
+  const row = await ownVillage(db, playerId);
+  return row && readHome(db, row, await walletOf(db, playerId), now);
+}
+
+function saveBook(tx: Executor, villageId: number, book: TradeBook) {
+  return tx
+    .update(villages)
+    .set({
+      tradeEarned: book.earned,
+      tradeTaken: book.taken,
+      tradeSettledAt: new Date(book.settledAt),
+      seenAt: new Date(book.seenAt),
+    })
+    .where(eq(villages.id, villageId));
+}
+
+export interface HomeChange {
+  home: Home;
+  /** Bricks laid, or bricks or gold collected; 0 when nothing changed. */
+  amount: number;
+}
+
+/**
+ * Changes the village of a player. The player can be signed in on several devices, so the changes wait
+ * for each other. Every change is also a sign of life.
+ */
+async function changeHome(
+  playerId: number,
+  now: Date,
+  work: (tx: Executor, home: Home) => Promise<number>
+): Promise<HomeChange | null> {
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    // Always the player first and the village second, so that two changes never wait for each other forever.
+    const wallet = await walletOf(tx, playerId, true);
+    const row = await ownVillage(tx, playerId, true);
+    if (!row) return null;
+    const home = await readHome(tx, row, wallet, now);
+    await saveBook(tx, row.id, { ...home.book, seenAt: now.getTime() });
+    const amount = await work(tx, home);
+    const changed = await ownVillage(tx, playerId);
+    return { home: await readHome(tx, changed!, await walletOf(tx, playerId), now), amount };
+  });
+}
+
+/** A sign of life: the wagons are fast for as long as these keep coming. */
+export async function markPlaying(playerId: number, now = new Date()): Promise<Home | null> {
+  return (await changeHome(playerId, now, async () => 0))?.home ?? null;
+}
+
+/** Marks what will be built on a plot. It can be chosen anew until the first brick is laid. */
+export function chooseBuilding(playerId: number, plot: number, building: BuildingId, now = new Date()) {
+  return changeHome(playerId, now, async (tx, { id, village }) => {
+    const site = siteAt(village, plot);
+    if (site && site.bricks > 0) return 0;
+    if (!canChoose(village, building, plot)) return 0;
+    await tx
+      .insert(sites)
+      .values({ villageId: id, plot, building })
+      .onConflictDoUpdate({ target: [sites.villageId, sites.plot], set: { building } });
+    return 0;
+  });
+}
+
+/** Lays bricks of the player on a building, never more than it still needs. */
+export function layBricks(playerId: number, plot: number, bricks: number, now = new Date()) {
+  return changeHome(playerId, now, async (tx, { id, village, wallet }) => {
+    const site = siteAt(village, plot);
+    if (!site) return 0;
+    const amount = Math.min(bricks, wallet.bricks, fullPrice(site.building) - site.bricks);
+    if (amount <= 0) return 0;
+    const laid = site.bricks + amount;
+    const opened = floorOf(site) === 0 && construction(site.building, laid).floor > 0;
+    await tx
+      .update(sites)
+      .set({ bricks: laid, ...(opened ? { gatheringSince: now } : {}) })
+      .where(and(eq(sites.villageId, id), eq(sites.plot, plot)));
+    await tx
+      .update(players)
+      .set({ bricks: sql`${players.bricks} - ${amount}` })
+      .where(eq(players.id, playerId));
+    return amount;
+  });
+}
+
+/** Hands out what waits at a building: what the creatures gathered, or what the wagons brought. */
+export function collectAt(playerId: number, plot: number, now = new Date()) {
+  return changeHome(playerId, now, async (tx, { id, village, book }) => {
+    const site = siteAt(village, plot);
+    const resource = site && resourceOf(site.building);
+    if (!site || !resource || site.gathered <= 0) return 0;
+    if (site.building === "market") {
+      await saveBook(tx, id, { ...emptied(book), seenAt: now.getTime() });
+    } else {
+      await tx
+        .update(sites)
+        .set({ gatheringSince: now })
+        .where(and(eq(sites.villageId, id), eq(sites.plot, plot)));
+    }
+    await tx
+      .update(players)
+      .set({ [resource]: sql`${players[resource]} + ${site.gathered}` })
+      .where(eq(players.id, playerId));
+    return site.gathered;
+  });
+}
+
+/** Founds the village of a new player at the next free place of the world. */
+export async function foundVillage(playerId: number, name: string): Promise<"founded" | "taken"> {
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    // Two newcomers at the same moment must not get the same place.
+    await tx.execute(sql`LOCK TABLE ${villages} IN SHARE ROW EXCLUSIVE MODE`);
+    if (await ownVillage(tx, playerId)) return "founded";
+    const [{ last }] = await tx.select({ last: max(villages.slot) }).from(villages);
+    const [village] = await tx
+      .insert(villages)
+      .values({ ownerId: playerId, name, nameKey: nameKey(name), slot: (last ?? -1) + 1 })
+      .onConflictDoNothing()
+      .returning({ id: villages.id });
+    return village ? "founded" : "taken";
+  });
+}
+
+export async function renameVillage(playerId: number, name: string): Promise<"renamed" | "taken"> {
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`LOCK TABLE ${villages} IN SHARE ROW EXCLUSIVE MODE`);
+    const [other] = await tx
+      .select({ ownerId: villages.ownerId })
+      .from(villages)
+      .where(eq(villages.nameKey, nameKey(name)));
+    if (other && other.ownerId !== playerId) return "taken";
+    await tx.update(villages).set({ name, nameKey: nameKey(name) }).where(eq(villages.ownerId, playerId));
+    return "renamed";
+  });
+}
+
+/** Puts a village brought from elsewhere on the plots of a player who has not laid a single brick yet. */
+export async function copyVillage(tx: Executor, playerId: number, brought: Village): Promise<void> {
+  const row = await ownVillage(tx, playerId, true);
+  if (!row || brought.length === 0) return;
+  const [{ laid }] = await tx
+    .select({ laid: sql<number>`COALESCE(SUM(${sites.bricks}), 0)::int` })
+    .from(sites)
+    .where(eq(sites.villageId, row.id));
+  if (laid > 0) return;
+  await tx.delete(sites).where(eq(sites.villageId, row.id));
+  await tx
+    .insert(sites)
+    .values(brought.map(({ plot, building, bricks }) => ({ villageId: row.id, plot, building, bricks })));
+}
+
+/** The villages around the one of a player, closest first. Nobody learns who lives there. */
+export async function neighboursOf(playerId: number): Promise<Neighbour[]> {
+  const db = await getDb();
+  const own = await ownVillage(db, playerId);
+  if (!own) return [];
+  const partners = new Set(await partnersOf(db, own.id));
+  const all = await db.select({ id: villages.id, name: villages.name, slot: villages.slot }).from(villages);
+  const near = all
+    .filter(({ id }) => id !== own.id)
+    .map((village) => ({ ...village, away: stepsBetween(own.slot, village.slot) }))
+    .sort((a, b) => Number(partners.has(b.id)) - Number(partners.has(a.id)) || a.away - b.away || a.slot - b.slot)
+    .slice(0, MOST_NEIGHBOURS);
+  if (near.length === 0) return [];
+
+  const ids = near.map(({ id }) => id);
+  const built = await db.select().from(sites).where(inArray(sites.villageId, ids)).orderBy(asc(sites.plot));
+  const trading = await db
+    .select({ first: trades.firstId, second: trades.secondId })
+    .from(trades)
+    .where(and(inArray(trades.firstId, [...ids, own.id]), inArray(trades.secondId, [...ids, own.id])));
+  return near.map(({ id, name, slot }) => ({
+    id,
+    name,
+    slot,
+    village: built.flatMap(({ villageId, plot, building, bricks }) =>
+      villageId === id && isBuildingId(building) ? [{ plot, building, bricks, gathered: 0 }] : []
+    ),
+    partners: trading.flatMap(({ first, second }) => (first === id ? [second] : second === id ? [first] : [])),
+  }));
+}
+
+/**
+ * Starts or ends the trade between the village of a player and another one. Both need a market to start.
+ * The books of both are kept up to now first, because from now on their wagons drive or stop.
+ */
+export async function setTrade(
+  playerId: number,
+  otherId: number,
+  trading: boolean,
+  now = new Date()
+): Promise<boolean> {
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    const own = await ownVillage(tx, playerId);
+    if (!own || own.id === otherId) return false;
+    const pair = { firstId: Math.min(own.id, otherId), secondId: Math.max(own.id, otherId) };
+    // Both villages are locked in the order of their numbers, so that two players cannot block each other.
+    const rows = await tx
+      .select(villageColumns)
+      .from(villages)
+      .where(inArray(villages.id, [pair.firstId, pair.secondId]))
+      .orderBy(asc(villages.id))
+      .for("update");
+    if (rows.length < 2) return false;
+    for (const row of rows.map(rowOf)) {
+      const floor = marketFloor(await readSites(tx, row.id, now));
+      if (trading && floor === 0) return false;
+      const [{ partners }] = await tx
+        .select({ partners: count() })
+        .from(trades)
+        .where(or(eq(trades.firstId, row.id), eq(trades.secondId, row.id)));
+      await saveBook(tx, row.id, settled(row.book, floor, partners, now.getTime()));
+    }
+    if (trading) {
+      await tx.insert(trades).values({ ...pair, createdAt: now }).onConflictDoNothing();
+    } else {
+      await tx.delete(trades).where(and(eq(trades.firstId, pair.firstId), eq(trades.secondId, pair.secondId)));
+    }
+    return true;
+  });
+}

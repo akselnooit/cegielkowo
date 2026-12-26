@@ -1,0 +1,431 @@
+import * as THREE from "three";
+import { CREATURE_COLORS, CreatureBatch, DARK, WHITE } from "@/components/shared/creature-figure";
+import { LabelLayer, Sparks } from "@/components/shared/effects";
+import { PartBatch } from "@/components/shared/part-batch";
+import {
+  FIELD,
+  hiddenPlace,
+  isSafe,
+  readyForBoss,
+  snakeRadius,
+  type PowerId,
+  type Rock,
+  type Snake,
+  type SnakeEvent,
+  type SnakeState,
+} from "@/lib/snake-game";
+import { createRandom } from "@/lib/random";
+
+const SKY = 0xd8e6e4;
+const ROCK_HEIGHT = 4.4;
+const color = (hex: number) => new THREE.Color(hex);
+
+const GOLD = color(0xf0b32e);
+const LEAF = color(0x4f8f55);
+const PLAYER_COLORS = [color(0xc8643c), color(0xf3dcc0)];
+const BOSS_COLORS = [color(0x7a4fa3), color(0x4f3570)];
+const RIVAL_COLORS = [
+  [0x4f9d8a, 0x7fc4b0],
+  [0x5b86c4, 0x9dbbe6],
+  [0xc7638c, 0xeaa6c0],
+  [0x8fa63a, 0xc9d977],
+  [0xb08a2e, 0xe6cd7d],
+].map((pair) => pair.map(color));
+const FRUIT_COLORS = [0xd6453d, 0xf08a2c, 0x8a4fa0, 0xe8c832].map(color);
+const POWER_COLORS: Record<PowerId, THREE.Color> = {
+  pierce: color(0xe0533d),
+  swap: color(0x3f9d6b),
+  hypnosis: color(0x9b59c9),
+  magnet: color(0x3b7fc4),
+  speed: color(0xf0b32e),
+};
+
+interface RockView {
+  group: THREE.Group;
+  material: THREE.MeshLambertMaterial;
+}
+
+/** Draws the snake game. The camera looks down at a slant, so a tall rock really hides what lies behind it. */
+export class SnakeScene {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(46, 1, 0.1, 160);
+  private readonly labels: LabelLayer;
+  private readonly sparks: Sparks;
+  private readonly creatures: CreatureBatch;
+  private readonly links: PartBatch;
+  private readonly eyes: PartBatch;
+  private readonly pupils: PartBatch;
+  private readonly fruits: PartBatch;
+  private readonly leaves: PartBatch;
+  private readonly coins: PartBatch;
+  private readonly gems: PartBatch;
+  private readonly crown: THREE.Mesh;
+  private readonly magnetRing: THREE.Mesh;
+  private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.1);
+  private readonly rocks = new Map<number, RockView>();
+  private readonly disposables: { dispose(): void }[] = [];
+  private readonly view = new THREE.Vector3();
+  private clock = 0;
+  private nextGlint = 0;
+  private distance = 20;
+  private readonly matrix = new THREE.Matrix4();
+  private readonly turn = new THREE.Quaternion();
+  private readonly euler = new THREE.Euler();
+  private readonly place = new THREE.Vector3();
+  private readonly size = new THREE.Vector3();
+  private readonly tint = new THREE.Color();
+  private readonly ray = new THREE.Raycaster();
+  private readonly ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+  constructor(canvas: HTMLCanvasElement, labelCanvas: HTMLCanvasElement, state: SnakeState) {
+    this.labels = new LabelLayer(labelCanvas, this.camera);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.scene.background = new THREE.Color(SKY);
+
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c79a, 1.9));
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.bias = -0.002;
+    const box = this.sun.shadow.camera;
+    box.left = box.bottom = -26;
+    box.right = box.top = 26;
+    box.far = 70;
+    this.keep(this.sun);
+    this.scene.add(this.sun, this.sun.target);
+    this.addField();
+    for (const rock of state.rocks) this.addRock(rock);
+
+    this.creatures = this.keep(new CreatureBatch(this.scene, 60));
+    this.sparks = this.keep(new Sparks(this.scene));
+    this.links = this.batch(new THREE.SphereGeometry(1, 16, 12), 1100);
+    this.eyes = this.batch(new THREE.SphereGeometry(1, 12, 10), 40, { shadow: false });
+    this.pupils = this.batch(new THREE.SphereGeometry(1, 8, 8), 40, { shadow: false });
+    this.fruits = this.batch(new THREE.SphereGeometry(0.34, 12, 10), 90);
+    this.leaves = this.batch(new THREE.ConeGeometry(0.1, 0.3, 5), 90, { shadow: false });
+    this.coins = this.batch(new THREE.CylinderGeometry(0.34, 0.34, 0.1, 18).rotateX(Math.PI / 2), 90);
+    this.gems = this.batch(new THREE.OctahedronGeometry(0.48), 12, { glow: true });
+
+    this.crown = new THREE.Mesh(
+      this.keep(new THREE.CylinderGeometry(0.62, 0.44, 0.5, 7, 1, true)),
+      this.keep(new THREE.MeshLambertMaterial({ color: GOLD, side: THREE.DoubleSide }))
+    );
+    this.magnetRing = new THREE.Mesh(
+      this.keep(new THREE.RingGeometry(0.94, 1, 48).rotateX(-Math.PI / 2)),
+      this.keep(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5 }))
+    );
+    this.scene.add(this.crown, this.magnetRing);
+    this.view.set(state.player.links[0].x, 0, state.player.links[0].z);
+  }
+
+  private keep<T extends { dispose(): void }>(item: T): T {
+    this.disposables.push(item);
+    return item;
+  }
+
+  private batch(
+    geometry: THREE.BufferGeometry,
+    capacity: number,
+    { shadow = true, glow = false } = {}
+  ): PartBatch {
+    const material = glow ? new THREE.MeshBasicMaterial() : new THREE.MeshLambertMaterial();
+    const batch = this.keep(new PartBatch(geometry, material, capacity, shadow && !glow));
+    this.scene.add(batch.mesh);
+    return batch;
+  }
+
+  private addField(): void {
+    const plane = (size: number, hex: number, y: number) => {
+      const mesh = new THREE.Mesh(
+        this.keep(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2)),
+        this.keep(new THREE.MeshLambertMaterial({ color: hex }))
+      );
+      mesh.position.y = y;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    };
+    plane(200, 0x86ac6c, -0.04);
+    plane(FIELD * 2 + 1, 0xb5cf92, 0);
+
+    // Tufts and flowers show that the snake is moving; without them the lawn looks still.
+    const random = createRandom(7);
+    const tufts = this.batch(new THREE.ConeGeometry(0.16, 0.3, 4), 240, { shadow: false });
+    const flowers = this.batch(new THREE.SphereGeometry(0.13, 8, 6), 160, { shadow: false });
+    const hedge = this.batch(new THREE.SphereGeometry(1.15, 10, 8), 140);
+    const spot = () => (random() * 2 - 1) * (FIELD - 0.6);
+    const grass = color(0x9dbd78);
+    const petals = [0xffffff, 0xf6d565, 0xe9a3b8].map(color);
+    for (let i = 0; i < 240; i++) tufts.add(this.matrix.makeTranslation(spot(), 0.12, spot()), grass);
+    for (let i = 0; i < 160; i++) {
+      flowers.add(this.matrix.makeTranslation(spot(), 0.1, spot()), petals[i % petals.length]);
+    }
+    const greens = [0x5f8f5b, 0x6f9f62, 0x568655].map(color);
+    const perSide = 32;
+    for (let i = 0; i < perSide; i++) {
+      const along = -FIELD - 0.9 + (i * (FIELD * 2 + 1.8)) / (perSide - 1);
+      for (const [x, z] of [
+        [along, -FIELD - 1],
+        [along, FIELD + 1],
+        [-FIELD - 1, along],
+        [FIELD + 1, along],
+      ]) {
+        hedge.add(this.matrix.makeTranslation(x, 0.45, z), greens[i % greens.length]);
+      }
+    }
+    for (const batch of [tufts, flowers, hedge]) batch.end();
+  }
+
+  private addRock(rock: Rock): void {
+    const material = this.keep(
+      new THREE.MeshLambertMaterial({ color: 0x9a948a, transparent: true, flatShading: true })
+    );
+    const group = new THREE.Group();
+    const stone = (x: number, z: number, radius: number, height: number, turn: number) => {
+      const mesh = new THREE.Mesh(this.keep(new THREE.DodecahedronGeometry(1, 0)), material);
+      mesh.scale.set(radius, height / 1.7, radius);
+      mesh.position.set(x, height * 0.42, z);
+      mesh.rotation.y = turn;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    };
+    const r = rock.radius;
+    stone(0, 0, r * 0.98, ROCK_HEIGHT, rock.id);
+    stone(-r * 0.62, 0.15, r * 0.62, ROCK_HEIGHT * 0.72, rock.id * 2);
+    stone(r * 0.62, 0.1, r * 0.6, ROCK_HEIGHT * 0.78, rock.id * 3);
+    group.position.set(rock.x, 0, rock.z);
+    this.scene.add(group);
+    this.rocks.set(rock.id, { group, material });
+  }
+
+  resize(width: number, height: number, pixelRatio: number): void {
+    const ratio = Math.min(2, pixelRatio);
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(width, height, false);
+    this.labels.resize(width, height, ratio);
+    const aspect = width / height;
+    this.camera.aspect = aspect;
+    // About 18 units across on a phone held upright, 18 from top to bottom on a wide screen.
+    const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    this.distance = aspect < 1 ? Math.min(46, 9 / (half * aspect)) : 9 / half;
+    this.camera.updateProjectionMatrix();
+    this.aim(this.view.x, this.view.z);
+  }
+
+  private aim(x: number, z: number): void {
+    this.view.set(x, 0, z);
+    this.camera.position.set(x, this.distance * 0.84, z + this.distance * 0.54);
+    this.camera.lookAt(this.view);
+    this.camera.updateMatrixWorld();
+    this.sun.position.set(x - 8, 22, z + 8);
+    this.sun.target.position.set(x, 0, z);
+  }
+
+  /** The heading from the head of the player's snake to a point of the screen, in pixels. */
+  headingAtScreen(state: SnakeState, x: number, y: number): number | null {
+    const at = new THREE.Vector2((x / this.labels.width) * 2 - 1, 1 - (y / this.labels.height) * 2);
+    this.ray.setFromCamera(at, this.camera);
+    const hit = this.ray.ray.intersectPlane(this.ground, new THREE.Vector3());
+    const head = state.player.links[0];
+    if (!hit || Math.hypot(hit.x - head.x, hit.z - head.z) < 0.4) return null;
+    return Math.atan2(hit.z - head.z, hit.x - head.x);
+  }
+
+  private react(state: SnakeState, events: readonly SnakeEvent[]): void {
+    for (const event of events) {
+      if (event.type === "won" || event.type === "lost") continue;
+      const { x, z } = event.at;
+      if (event.type === "ate") {
+        this.sparks.burst(x, 0.5, z, event.food === "coin" ? GOLD : FRUIT_COLORS[0], 5, 2);
+      } else if (event.type === "swallowed") {
+        const colors = this.colorsOf(event.snake);
+        event.snake.links.forEach((link, i) => {
+          if (i % 3 === 0) this.sparks.burst(link.x, 0.5, link.z, colors[0], 4, 3);
+        });
+        this.labels.float(`+${event.gain}`, x, 1.4, z, true);
+      } else if (event.type === "power") {
+        this.sparks.burst(x, 0.8, z, POWER_COLORS[event.power], 30, 4);
+      } else if (event.type === "used") {
+        this.sparks.burst(x, 0.8, z, POWER_COLORS[event.power], 36, 6);
+      } else if (event.type === "cut") {
+        this.sparks.burst(x, 0.6, z, POWER_COLORS.pierce, 30, 5);
+      } else if (event.type === "hatched") {
+        this.sparks.burst(x, 0.6, z, WHITE, 40, 5);
+        this.labels.float("−♥", x, 1.6, z, false);
+      } else if (event.type === "bitten") {
+        this.sparks.burst(x, 1, z, BOSS_COLORS[0], event.hearts > 0 ? 40 : 160, 7);
+      }
+    }
+    this.nextGlint -= state.status === "playing" ? 1 : 0;
+    if (this.nextGlint > 0) return;
+    this.nextGlint = 22;
+    for (const rock of state.rocks) {
+      if (rock.power) this.sparks.burst(rock.x, ROCK_HEIGHT * 0.95, rock.z - 0.3, GOLD, 2, 1.4);
+    }
+  }
+
+  private colorsOf(snake: Snake): THREE.Color[] {
+    if (snake.kind === "player") return PLAYER_COLORS;
+    return snake.kind === "boss" ? BOSS_COLORS : RIVAL_COLORS[snake.id % RIVAL_COLORS.length];
+  }
+
+  private ball(batch: PartBatch, x: number, y: number, z: number, radius: number, hue: THREE.Color): void {
+    this.matrix.makeScale(radius, radius, radius).setPosition(x, y, z);
+    batch.add(this.matrix, hue);
+  }
+
+  private drawSnake(state: SnakeState, snake: Snake): void {
+    const isPlayer = snake.kind === "player";
+    const radius = snakeRadius(snake);
+    const colors = this.colorsOf(snake);
+    // Blinking shows that nobody can eat the snake yet, gold that it goes through the others.
+    const blink = isPlayer && isSafe(state) && state.active.pierce === 0 && Math.sin(this.clock * 18) > 0.2;
+    const piercing = isPlayer && state.active.pierce > 0;
+    const count = snake.links.length;
+    for (let i = count - 1; i >= 0; i--) {
+      const link = snake.links[i];
+      const taper = i === 0 ? 1.18 : Math.min(1, 0.45 + ((count - i) / count) * 1.6);
+      let hue = colors[Math.floor(i / 2) % 2];
+      if (blink) hue = WHITE;
+      else if (piercing) hue = this.tint.copy(GOLD).lerp(WHITE, 0.35 + 0.35 * Math.sin(this.clock * 14 - i * 0.7));
+      this.ball(this.links, link.x, radius * taper * 0.9, link.z, radius * taper, hue);
+    }
+
+    const head = snake.links[0];
+    const dizzy = !isPlayer && state.active.hypnosis > 0;
+    const forward = snake.heading;
+    for (const side of [-0.62, 0.62]) {
+      const angle = forward + side;
+      const ex = head.x + Math.cos(angle) * radius * 0.86;
+      const ez = head.z + Math.sin(angle) * radius * 0.86;
+      const ey = radius * 1.75;
+      this.ball(this.eyes, ex, ey, ez, radius * 0.4, WHITE);
+      const look = dizzy ? this.clock * 9 * Math.sign(side) : forward;
+      const reach = radius * 0.2;
+      this.ball(this.pupils, ex + Math.cos(look) * reach, ey + radius * 0.2, ez + Math.sin(look) * reach, radius * 0.24, DARK);
+    }
+    if (snake.kind === "boss") {
+      this.crown.position.set(head.x - Math.cos(forward) * 0.3, radius * 2.35, head.z - Math.sin(forward) * 0.3);
+      this.crown.rotation.y = -forward;
+    }
+  }
+
+  private drawFood(state: SnakeState): void {
+    for (const food of state.foods) {
+      const bob = Math.sin(this.clock * 3 + food.id) * 0.06;
+      if (food.kind === "creature") {
+        const pose = {
+          x: food.x,
+          y: Math.abs(Math.sin(this.clock * 7 + food.id)) * 0.15,
+          z: food.z,
+          scale: 0.62,
+          turn: 0,
+          stride: this.clock * 9 + food.id,
+        };
+        this.creatures.add(pose, CREATURE_COLORS[food.id % CREATURE_COLORS.length]);
+      } else if (food.kind === "coin") {
+        this.turn.setFromEuler(this.euler.set(-0.5, this.clock * 2.5 + food.id, 0));
+        this.matrix.compose(this.place.set(food.x, 0.48 + bob, food.z), this.turn, this.size.setScalar(1));
+        this.coins.add(this.matrix, GOLD);
+      } else {
+        this.fruits.add(
+          this.matrix.makeTranslation(food.x, 0.36 + bob, food.z),
+          FRUIT_COLORS[food.id % FRUIT_COLORS.length]
+        );
+        this.leaves.add(this.matrix.makeTranslation(food.x + 0.06, 0.76 + bob, food.z), LEAF);
+      }
+    }
+  }
+
+  private drawRocks(state: SnakeState, dt: number): void {
+    const head = state.player.links[0];
+    for (const rock of state.rocks) {
+      const rockView = this.rocks.get(rock.id);
+      if (!rockView) continue;
+      // A rock turns to glass while the player is behind it, which also shows what it hid.
+      const behind = Math.abs(head.x - rock.x) < rock.radius + 1.3 && head.z < rock.z && head.z > rock.z - 5.5;
+      const goal = behind ? 0.3 : 1;
+      rockView.material.opacity += (goal - rockView.material.opacity) * Math.min(1, dt * 9);
+      if (!rock.power) continue;
+      const place = hiddenPlace(rock);
+      this.turn.setFromEuler(this.euler.set(0, this.clock * 2.4, 0));
+      this.matrix.compose(this.place.set(place.x, 0.5, place.z), this.turn, this.size.setScalar(1));
+      this.gems.add(this.matrix, POWER_COLORS[rock.power]);
+    }
+  }
+
+  private drawLabels(state: SnakeState, dt: number): void {
+    const { player, boss } = state;
+    this.labels.begin();
+    for (const snake of [...state.rivals, player]) {
+      const head = snake.links[0];
+      const radius = snakeRadius(snake);
+      const at = this.labels.project(head.x, radius * 2.6 + 0.7, head.z);
+      if (at.x < -40 || at.x > this.labels.width + 40 || at.y < -40 || at.y > this.labels.height + 40) continue;
+      const pill =
+        snake === player
+          ? "rgba(28, 27, 25, 0.88)"
+          : snake.points < player.points
+            ? "rgba(74, 107, 83, 0.95)"
+            : snake.points > player.points
+              ? "rgba(176, 80, 47, 0.95)"
+              : "rgba(138, 132, 123, 0.95)";
+      this.labels.write(String(snake.points), at, Math.max(14, at.scale * 0.55), "#ffffff", pill);
+    }
+    if (boss && state.status === "playing") {
+      const head = boss.links[0];
+      const at = this.labels.project(head.x, 4, head.z);
+      // While the boss is out of sight its label waits at the edge, on the side it will come from.
+      const x = Math.min(this.labels.width - 62, Math.max(62, at.x));
+      const y = Math.min(this.labels.height - 150, Math.max(120, at.y));
+      const ready = readyForBoss(state);
+      const hearts = boss.hearts > 6 ? `♥ ${boss.hearts}` : "♥".repeat(boss.hearts);
+      this.labels.write(hearts, { x, y }, 20, "#ffffff", ready ? "rgba(74, 107, 83, 0.95)" : "rgba(92, 60, 130, 0.95)");
+      if (!ready) this.labels.write(String(state.bossNeeds), { x, y: y + 26 }, 14, "#ffffff", "rgba(176, 80, 47, 0.95)");
+    }
+    this.labels.drawFloats(dt);
+  }
+
+  draw(state: SnakeState, events: readonly SnakeEvent[], dt: number): void {
+    this.clock += dt;
+    this.react(state, events);
+    const head = state.player.links[0];
+    const follow = Math.min(1, dt * 7);
+    this.aim(this.view.x + (head.x - this.view.x) * follow, this.view.z + (head.z - this.view.z) * follow);
+
+    const batches = [this.creatures, this.links, this.eyes, this.pupils, this.fruits, this.leaves, this.coins, this.gems];
+    for (const batch of batches) batch.begin();
+    for (const rival of state.rivals) this.drawSnake(state, rival);
+    this.crown.visible = state.boss !== null && state.status !== "won";
+    if (state.boss && state.status !== "won") this.drawSnake(state, state.boss);
+    this.drawSnake(state, state.player);
+    this.drawFood(state);
+    this.drawRocks(state, dt);
+    for (const batch of batches) batch.end();
+
+    this.magnetRing.visible = state.active.magnet > 0 || state.active.hypnosis > 0;
+    if (this.magnetRing.visible) {
+      const magnet = state.active.magnet > 0;
+      const pulse = (this.clock * (magnet ? -0.9 : 0.9)) % 1;
+      this.magnetRing.scale.setScalar(1 + (pulse < 0 ? pulse + 1 : pulse) * 8);
+      this.magnetRing.position.set(head.x, 0.05, head.z);
+      (this.magnetRing.material as THREE.MeshBasicMaterial).color.copy(
+        magnet ? POWER_COLORS.magnet : POWER_COLORS.hypnosis
+      );
+    }
+    if (state.active.speed > 0 && dt > 0) {
+      const tail = state.player.links[state.player.links.length - 1];
+      this.sparks.burst(tail.x, 0.3, tail.z, GOLD, 1, 1.2);
+    }
+    this.sparks.draw(dt);
+    this.renderer.render(this.scene, this.camera);
+    this.drawLabels(state, dt);
+  }
+
+  dispose(): void {
+    for (const item of this.disposables) item.dispose();
+    this.renderer.dispose();
+  }
+}

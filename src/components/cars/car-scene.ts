@@ -1,0 +1,408 @@
+import * as THREE from "three";
+import { BuildingField } from "@/components/village/building-parts";
+import { CAR_BACK, CarModel, SlingModel, createFinishGate, createRecordGate } from "@/components/cars/car-model";
+import { createScenery, type Scenery } from "@/components/cars/car-scenery";
+import { CREATURE_COLORS, CreatureBatch } from "@/components/shared/creature-figure";
+import { LabelLayer, Sparks } from "@/components/shared/effects";
+import { PartBatch } from "@/components/shared/part-batch";
+import { CURB, ROAD_HALF, isOnCurb, isRideOver, metresOf, type CarEvent, type CarRide } from "@/lib/car-game";
+
+const color = (hex: number) => new THREE.Color(hex);
+const WHITE = color(0xffffff);
+const CURB_COLORS = [color(0xe0533d), WHITE];
+const NOTE = color(0x4fae6b);
+const NOTE_MIDDLE = color(0xe4f5d4);
+const GOLD = color(0xf0b32e);
+const FIRE = [color(0xf08a2c), GOLD];
+const CONFETTI = [0xe0533d, 0xf0b32e, 0x4fae6b, 0x3b7fc4, 0x9b59c9].map(color);
+
+/** Metres of road drawn in front of the car and behind it. */
+const AHEAD = 165;
+const BEHIND = 14;
+/** One thing stands on each side of the road in every slot. */
+const SLOT = 11;
+const CURB_PIECE = 4;
+const SIGN_EVERY = 50;
+/** How far back the fully stretched slingshot pulls the car. */
+const PULL_BACK = 3.4;
+const FAR_AWAY = 175;
+
+/** The same whole number for the same place on the road, whatever the ride. */
+function pickFor(slot: number, side: number, row: number): number {
+  const mixed = Math.imul(slot * 4 + side * 2 + row + 1, 2654435761);
+  return ((mixed ^ (mixed >>> 15)) >>> 0) % 9973;
+}
+
+/** Draws one ride. The road runs towards -z, and the metres of the ride are the units of the scene. */
+export class CarScene {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 260);
+  private readonly labels: LabelLayer;
+  private readonly sparks: Sparks;
+  private readonly creatures: CreatureBatch;
+  private readonly things: BuildingField;
+  private readonly strips: PartBatch;
+  private readonly notes: PartBatch;
+  private readonly noteMiddles: PartBatch;
+  private readonly scenery: Scenery;
+  private readonly car: CarModel;
+  private readonly sling: SlingModel;
+  private readonly finishGate = createFinishGate();
+  private readonly recordGate = createRecordGate();
+  private readonly ground: THREE.Mesh;
+  private readonly road: THREE.Mesh;
+  private readonly sunDisc = new THREE.Group();
+  private readonly light = new THREE.DirectionalLight(0xfff1d6, 2.3);
+  private readonly disposables: { dispose(): void }[] = [];
+  private clock = 0;
+  /** Seconds since the shot and since the end of the ride. */
+  private flying = 0;
+  private resting = 0;
+  /** What is left of the pull, in metres behind the starting line. */
+  private back = 0;
+  private viewX = 0;
+  /** The camera steps back with the pulled car and catches up smoothly after the shot. */
+  private viewBack = 0;
+  private distance = 12;
+  private fov = 50;
+  private readonly matrix = new THREE.Matrix4();
+  private readonly turn = new THREE.Quaternion();
+  private readonly euler = new THREE.Euler();
+  private readonly place = new THREE.Vector3();
+  private readonly size = new THREE.Vector3();
+
+  constructor(canvas: HTMLCanvasElement, labelCanvas: HTMLCanvasElement, ride: CarRide) {
+    this.labels = new LabelLayer(labelCanvas, this.camera);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    this.scenery = createScenery(ride.place);
+    this.scene.background = color(this.scenery.sky);
+    this.scene.fog = new THREE.Fog(this.scenery.sky, 70, 210);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, this.scenery.ground, 2.1));
+    this.light.castShadow = true;
+    this.light.shadow.mapSize.set(1024, 1024);
+    this.light.shadow.bias = -0.002;
+    const box = this.light.shadow.camera;
+    box.left = box.bottom = -30;
+    box.right = box.top = 30;
+    box.far = 90;
+    this.keep(this.light);
+    this.scene.add(this.light, this.light.target);
+
+    const flat = (width: number, length: number, hex: number, y: number) => {
+      const mesh = new THREE.Mesh(
+        this.keep(new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2)),
+        this.keep(new THREE.MeshLambertMaterial({ color: hex }))
+      );
+      mesh.position.y = y;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      return mesh;
+    };
+    this.ground = flat(500, 500, this.scenery.ground, -0.06);
+    this.road = flat(ROAD_HALF * 2, AHEAD + 60, this.scenery.road, 0);
+    this.addSun();
+
+    this.things = this.keep(new BuildingField(this.scene, 1500));
+    this.creatures = this.keep(new CreatureBatch(this.scene, 30));
+    this.sparks = this.keep(new Sparks(this.scene));
+    this.strips = this.batch(new THREE.BoxGeometry(1, 0.06, 1), 160, false);
+    this.notes = this.batch(new THREE.BoxGeometry(1.15, 0.66, 0.08), 90);
+    this.noteMiddles = this.batch(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 14).rotateX(Math.PI / 2), 90, false);
+    this.car = new CarModel(ride.upgrades.car);
+    this.sling = new SlingModel(ride.upgrades.sling);
+  }
+
+  private keep<T extends { dispose(): void }>(item: T): T {
+    this.disposables.push(item);
+    return item;
+  }
+
+  private batch(geometry: THREE.BufferGeometry, capacity: number, shadow = true): PartBatch {
+    const batch = this.keep(new PartBatch(geometry, new THREE.MeshLambertMaterial(), capacity, shadow));
+    batch.mesh.receiveShadow = true;
+    this.scene.add(batch.mesh);
+    return batch;
+  }
+
+  private addSun(): void {
+    const glow = (radius: number, hex: number, opacity: number, z: number) => {
+      const disc = new THREE.Mesh(
+        this.keep(new THREE.CircleGeometry(radius, 40)),
+        this.keep(
+          new THREE.MeshBasicMaterial({ color: hex, opacity, transparent: true, fog: false, depthWrite: false })
+        )
+      );
+      disc.position.z = z;
+      disc.renderOrder = -1;
+      this.sunDisc.add(disc);
+    };
+    glow(26, 0xfff6cf, 0.28, -0.2);
+    glow(17, 0xffefab, 0.45, -0.1);
+    glow(10.5, 0xffd84f, 1, 0);
+    this.scene.add(this.sunDisc);
+  }
+
+  resize(width: number, height: number, pixelRatio: number): void {
+    const ratio = Math.min(2, pixelRatio);
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(width, height, false);
+    this.labels.resize(width, height, ratio);
+    const aspect = width / height;
+    this.camera.aspect = aspect;
+    this.fov = aspect < 1 ? 60 : 46;
+    // The whole road and a little of both sides have to fit where the car is, also on a phone held upright.
+    const halfWidth = Math.tan(THREE.MathUtils.degToRad(this.fov / 2)) * aspect;
+    this.distance = Math.max(13.5, (ROAD_HALF * 1.3) / halfWidth);
+  }
+
+  private aim({ distance, x, speed }: CarRide, dt: number): void {
+    // Following the car only half the way keeps the edges of the road where the finger expects them.
+    this.viewX += (x * 0.5 - this.viewX) * Math.min(1, dt * 8);
+    this.viewBack += (this.back - this.viewBack) * Math.min(1, dt * 7);
+    const z = this.viewBack - distance;
+    const upright = this.camera.aspect < 1;
+    const eye = this.distance * (upright ? 0.5 : 0.42);
+    const target = z - (upright ? 13 : 11);
+    this.camera.fov = this.fov * (1 + Math.min(0.2, speed / 350));
+    this.camera.position.set(this.viewX, eye, z + this.distance * 0.86);
+    this.camera.lookAt(this.viewX * 0.8, 0.6, target);
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+
+    const down = Math.atan2(eye - 0.6, this.camera.position.z - target);
+    const top = THREE.MathUtils.degToRad(this.fov / 2) - down;
+    this.sunDisc.position.set(
+      this.viewX + (upright ? -16 : -30),
+      eye + Math.tan(Math.max(0.06, top * 0.55)) * FAR_AWAY,
+      z - FAR_AWAY
+    );
+    this.light.position.set(x - 14, 34, z + 2);
+    this.light.target.position.set(x, 0, z - 14);
+    this.ground.position.z = z - 100;
+    this.road.position.z = z - AHEAD / 2;
+  }
+
+  /** The place across the road, at the car, under a point of the screen given in pixels from the left. */
+  roadAtScreen(ride: CarRide, x: number): number {
+    const z = -ride.distance;
+    const left = this.labels.project(-1, 0, z).x;
+    const right = this.labels.project(1, 0, z).x;
+    return ((x - left) / (right - left)) * 2 - 1;
+  }
+
+  private react(ride: CarRide, events: readonly CarEvent[]): void {
+    const z = -ride.distance;
+    for (const event of events) {
+      if (event.type === "launched") {
+        this.sparks.burst(0, 0.4, PULL_BACK * ride.pull + CAR_BACK, WHITE, 40, 5);
+      } else if (event.type === "collected") {
+        this.sparks.burst(event.note.x, 0.9, z - 1, NOTE, 7, 3);
+      } else if (event.type === "rumbled") {
+        this.sparks.burst(ride.x + Math.sign(ride.x) * 0.8, 0.2, z, CURB_COLORS[0], 1, 2);
+      } else if (event.type === "leftRoad") {
+        this.sparks.burst(ride.x, 0.4, z, color(this.scenery.ground).multiplyScalar(0.8), 50, 5);
+      } else if (event.type === "record") {
+        this.celebrate(z - 6, 22);
+      } else if (event.type === "finished") {
+        this.celebrate(z - 1, event.record ? 40 : 16);
+      }
+    }
+  }
+
+  private celebrate(z: number, count: number): void {
+    CONFETTI.forEach((hue, i) => {
+      const side = (i / (CONFETTI.length - 1)) * 2 - 1;
+      this.sparks.burst(side * ROAD_HALF, 3.4, z, hue, count, 4);
+    });
+  }
+
+  private show(thing: THREE.Object3D, x: number, z: number, turn = 0): void {
+    thing.position.set(x, 0, z);
+    thing.rotation.y = turn;
+    this.draw3D(thing);
+  }
+
+  private draw3D(thing: THREE.Object3D): void {
+    thing.updateMatrixWorld(true);
+    this.things.add(thing);
+  }
+
+  private drawSides(at: number): void {
+    const { near, far, horizon } = this.scenery;
+    const first = Math.floor((at - BEHIND) / SLOT);
+    const last = Math.floor((at + AHEAD) / SLOT);
+    for (let slot = first; slot <= last; slot++) {
+      for (const side of [-1, 1]) {
+        const turn = (-side * Math.PI) / 2;
+        const z = -(slot + 0.5) * SLOT;
+        const big = pickFor(slot, side, 1);
+        this.show(far[big % far.length], side * (ROAD_HALF + 10.5 + (big % 4)), z, turn);
+        const small = pickFor(slot, side, 0);
+        if (small % 4 === 0) this.cheer(small, side, z);
+        else this.show(near[small % near.length], side * (ROAD_HALF + 2.4), z + SLOT / 2, turn);
+      }
+    }
+    this.show(horizon, 0, -at - FAR_AWAY + 15);
+  }
+
+  /** Two creatures that jump and watch the car go by. */
+  private cheer(pick: number, side: number, z: number): void {
+    for (const i of [0, 1]) {
+      const phase = this.clock * 6 + pick + i * 1.7;
+      this.creatures.add(
+        {
+          x: side * (ROAD_HALF + 2 + i * 0.4),
+          y: Math.abs(Math.sin(phase)) * 0.5,
+          z: z + i * 1.5,
+          scale: 0.85,
+          turn: -side * 0.8,
+          stride: phase,
+        },
+        CREATURE_COLORS[(pick + i) % CREATURE_COLORS.length]
+      );
+    }
+  }
+
+  private strip(x: number, z: number, width: number, length: number, hue: THREE.Color): void {
+    this.matrix.compose(this.place.set(x, 0.01, z), this.turn.identity(), this.size.set(width, 1, length));
+    this.strips.add(this.matrix, hue);
+  }
+
+  private drawRoad(at: number): void {
+    const first = Math.floor((at - BEHIND) / CURB_PIECE);
+    const last = Math.floor((at + AHEAD) / CURB_PIECE);
+    for (let piece = first; piece <= last; piece++) {
+      const z = -(piece + 0.5) * CURB_PIECE;
+      const hue = CURB_COLORS[Math.abs(piece) % 2];
+      for (const side of [-1, 1]) this.strip(side * (ROAD_HALF - CURB / 2), z, CURB, CURB_PIECE, hue);
+      if (piece % 3 === 0) this.strip(0, z, 0.2, 3, WHITE);
+    }
+    for (const metres of this.signs(at)) this.strip(0, -metres, (ROAD_HALF - CURB) * 2, 0.4, WHITE);
+  }
+
+  /** The round distances that are in sight, closest first. */
+  private signs(at: number): number[] {
+    const next = Math.max(1, Math.ceil((at - 2) / SIGN_EVERY)) * SIGN_EVERY;
+    return [next, next + SIGN_EVERY].filter((metres) => metres < at + 110);
+  }
+
+  private drawNotes(ride: CarRide): void {
+    for (const note of ride.notes) {
+      this.euler.set(-0.25, Math.sin(this.clock * 3 + note.id) * 0.5, 0);
+      this.place.set(note.x, 0.85 + Math.sin(this.clock * 4 + note.id) * 0.08, -note.at);
+      this.matrix.compose(this.place, this.turn.setFromEuler(this.euler), this.size.setScalar(1));
+      this.notes.add(this.matrix, NOTE);
+      this.noteMiddles.add(this.matrix, NOTE_MIDDLE);
+    }
+  }
+
+  /** The car after the ride left the road: a hop into whatever grows there, a spin and a stop. */
+  private strayed(ride: CarRide): { x: number; y: number; z: number; spin: number } {
+    if (ride.status !== "off") return { x: 0, y: 0, z: 0, spin: 0 };
+    const side = Math.sign(ride.x);
+    const eased = 1 - Math.exp(-this.resting * 2.6);
+    const hop = Math.min(1, this.resting / 0.55);
+    return {
+      x: side * eased * 1.9,
+      y: Math.sin(hop * Math.PI) * 0.9,
+      z: -eased * Math.min(9, 2 + ride.speed * 0.2),
+      spin: -side * eased * 2.2,
+    };
+  }
+
+  private drawCar(ride: CarRide, dt: number): { x: number; z: number } {
+    this.back = ride.status === "waiting" ? ride.pull * PULL_BACK : Math.max(0, this.back - dt * 45);
+    const stray = this.strayed(ride);
+    const x = ride.x + stray.x;
+    const z = -ride.distance + this.back + stray.z;
+    const shaking = ride.status === "rolling" && isOnCurb(ride.x) ? Math.sin(this.clock * 70) * 0.05 : 0;
+    const y = stray.y + Math.abs(shaking);
+    const heading = -ride.slide * 0.05 + stray.spin;
+    const { group } = this.car;
+    group.position.set(x, y, z);
+    group.rotation.set(0, heading, ride.slide * 0.018 + shaking);
+    this.car.roll(ride.distance - this.back);
+    this.draw3D(group);
+    const happy = isRideOver(ride) ? Math.abs(Math.sin(this.clock * 8)) * 0.25 : 0;
+    this.creatures.add(
+      { x, y: y + 0.5 + happy, z: z + 0.25, scale: 0.72, turn: Math.PI + heading, stride: 0 },
+      CREATURE_COLORS[0]
+    );
+
+    if (this.car.fiery && ride.status === "rolling" && ride.speed > 8 && dt > 0) {
+      for (const side of [-0.42, 0.42]) {
+        this.sparks.burst(x + side, 0.5, z + CAR_BACK + 0.3, FIRE[side > 0 ? 0 : 1], 1, 1.4);
+      }
+    }
+    return { x, z };
+  }
+
+  private drawSling(ride: CarRide, carZ: number, dt: number): void {
+    if (ride.status !== "waiting") this.flying += dt;
+    if (ride.distance > BEHIND + 10) return;
+    if (carZ + CAR_BACK > 0) this.sling.stretch(ride.x, carZ + CAR_BACK, 0.7);
+    else this.sling.release(this.flying);
+    this.draw3D(this.sling.group);
+  }
+
+  private drawGates(ride: CarRide): void {
+    if (ride.best > 0 && ride.best < ride.distance + AHEAD && ride.best > ride.distance - BEHIND) {
+      this.show(this.recordGate, 0, -ride.best);
+    }
+    if (ride.status !== "stopped") return;
+    // The gate drops from the sky and settles with one small bounce.
+    const fall = Math.min(1, this.resting / 0.35);
+    const bounce = this.resting > 0.35 ? Math.abs(Math.sin((this.resting - 0.35) * 12)) * Math.exp(-this.resting * 5) : 0;
+    this.finishGate.position.set(0, (1 - fall * fall) * 14 + bounce, -ride.distance - 2.6);
+    this.draw3D(this.finishGate);
+  }
+
+  private drawLabels(ride: CarRide, car: { x: number; z: number }, dt: number): void {
+    this.labels.begin();
+    for (const metres of this.signs(ride.distance)) {
+      const at = this.labels.project(ROAD_HALF + 1.6, 1.3, -metres);
+      this.labels.write(String(metres), at, Math.min(40, Math.max(13, at.scale * 1.1)), "#ffffff", "rgba(74, 107, 83, 0.95)");
+    }
+    const toRecord = ride.best - ride.distance;
+    if (ride.best > 0 && toRecord > -2 && toRecord < 120) {
+      const at = this.labels.project(0, 5.4, -ride.best);
+      this.labels.write(`★ ${ride.best}`, at, Math.min(40, Math.max(14, at.scale * 1.1)), "#ffffff", "rgba(154, 123, 79, 0.95)");
+    }
+    if (isRideOver(ride)) {
+      const at = this.labels.project(car.x, 3.6, car.z);
+      const size = Math.min(64, Math.max(34, at.scale * 1.3)) * Math.min(1, this.resting * 4);
+      if (size > 1) this.labels.write(`${metresOf(ride)} m`, at, size, "#ffffff", "rgba(28, 27, 25, 0.88)");
+    }
+    this.labels.drawFloats(dt);
+  }
+
+  draw(ride: CarRide, events: readonly CarEvent[], dt: number): void {
+    this.clock += dt;
+    if (isRideOver(ride)) this.resting += dt;
+    this.react(ride, events);
+
+    const batches = [this.things, this.creatures, this.strips, this.notes, this.noteMiddles];
+    for (const batch of batches) batch.begin();
+    const car = this.drawCar(ride, dt);
+    this.aim(ride, dt);
+    this.drawSling(ride, car.z, dt);
+    this.drawSides(ride.distance);
+    this.drawRoad(ride.distance);
+    this.drawNotes(ride);
+    this.drawGates(ride);
+    for (const batch of batches) batch.end();
+
+    this.sparks.draw(dt);
+    this.renderer.render(this.scene, this.camera);
+    this.drawLabels(ride, car, dt);
+  }
+
+  dispose(): void {
+    for (const item of this.disposables) item.dispose();
+    this.renderer.dispose();
+  }
+}

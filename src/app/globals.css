@@ -1,0 +1,47 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --color-paper: 250 248 245; /* #FAF8F5 */
+    --color-paper-subtle: 243 239 234; /* #F3EFEA */
+    --color-paper-elevated: 255 255 255; /* #FFFFFF */
+    --color-paper-muted: 234 228 220; /* #EAE4DC */
+
+    --color-ink: 28 27 25; /* #1C1B19 */
+    --color-ink-muted: 92 88 82; /* #5C5852 */
+    --color-ink-subtle: 138 132 123; /* #8A847B */
+
+    --color-line: 229 223 213; /* #E5DFD5 */
+    --color-line-strong: 207 199 186; /* #CFC7BA */
+
+    --color-sage: 78 124 90; /* #4E7C5A */
+    --color-sage-soft: 232 242 234; /* #E8F2EA */
+
+    --color-terracotta: 193 95 60; /* #C15F3C */
+    --color-terracotta-soft: 250 236 230; /* #FAECE6 */
+
+    --color-brass: 176 127 46; /* #B07F2E */
+    --color-brass-soft: 249 240 222; /* #F9F0DE */
+  }
+
+  html,
+  body {
+    height: 100%;
+    background-color: rgb(var(--color-paper));
+    color: rgb(var(--color-ink));
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+}
+
+/* An open game is not a document: a finger held on it must not select text or open a menu. */
+.game-surface,
+.game-surface *:not(input) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}

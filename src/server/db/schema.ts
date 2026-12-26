@@ -1,0 +1,113 @@
+import { bigint, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+
+const moment = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+const createdAt = () => moment("created_at").notNull().defaultNow();
+
+/** Whoever has signed in. Only the number of the Telegram account is kept, no name and no picture. */
+export const players = pgTable("players", {
+  id: serial("id").primaryKey(),
+  telegramId: text("telegram_id").notNull().unique(),
+  gold: integer("gold").notNull().default(0),
+  bricks: integer("bricks").notNull().default(0),
+  /** How far the player has got in each game; read with the parsers in `src/lib`. */
+  creatures: jsonb("creatures").notNull().default({}),
+  snakes: jsonb("snakes").notNull().default({}),
+  cars: jsonb("cars").notNull().default({}),
+  createdAt: createdAt(),
+});
+
+/** Devices that are signed in. The cookie holds a random key, the database only its hash. */
+export const sessions = pgTable("sessions", {
+  keyHash: text("key_hash").primaryKey(),
+  playerId: integer("player_id")
+    .notNull()
+    .references(() => players.id, { onDelete: "cascade" }),
+  createdAt: createdAt(),
+});
+
+/** A device that waits for its owner to say yes in Telegram. */
+export const loginRequests = pgTable("login_requests", {
+  id: text("id").primaryKey(),
+  /** Only the device that asked knows the key and can pick up the answer. */
+  keyHash: text("key_hash").notNull(),
+  /** Pictures shown on both sides, so that nobody says yes to the device of somebody else. */
+  signs: text("signs").notNull(),
+  answer: text("answer", { enum: ["yes", "no"] }),
+  telegramId: text("telegram_id"),
+  createdAt: createdAt(),
+});
+
+/** Every player has one village. The one without an owner belongs to the game and trades with everybody. */
+export const villages = pgTable("villages", {
+  id: serial("id").primaryKey(),
+  ownerId: integer("owner_id")
+    .unique()
+    .references(() => players.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  nameKey: text("name_key").notNull().unique(),
+  /** The place in the world, counted in a spiral around the first village. */
+  slot: integer("slot").notNull().unique(),
+  /** The book of the market, see `src/lib/trade.ts`. */
+  tradeEarned: bigint("trade_earned", { mode: "number" }).notNull().default(0),
+  tradeTaken: integer("trade_taken").notNull().default(0),
+  tradeSettledAt: moment("trade_settled_at").notNull().defaultNow(),
+  /** The last sign of life of the owner. */
+  seenAt: moment("seen_at").notNull().defaultNow(),
+  createdAt: createdAt(),
+});
+
+/** What stands on each plot of a village; free plots have no row. */
+export const sites = pgTable(
+  "sites",
+  {
+    villageId: integer("village_id")
+      .notNull()
+      .references(() => villages.id, { onDelete: "cascade" }),
+    plot: integer("plot").notNull(),
+    building: text("building").notNull(),
+    bricks: integer("bricks").notNull().default(0),
+    /** Since when the creatures have been filling the store of the building. */
+    gatheringSince: moment("gathering_since").notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ columns: [table.villageId, table.plot] })]
+);
+
+/** Two villages that trade; the one with the smaller number comes first. */
+export const trades = pgTable(
+  "trades",
+  {
+    firstId: integer("first_id")
+      .notNull()
+      .references(() => villages.id, { onDelete: "cascade" }),
+    secondId: integer("second_id")
+      .notNull()
+      .references(() => villages.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ columns: [table.firstId, table.secondId] }), index("idx_trades_second").on(table.secondId)]
+);
+
+/** Moves already played. A device repeats a move until it gets an answer, and it must not count twice. */
+export const moves = pgTable(
+  "moves",
+  {
+    id: text("id").primaryKey(),
+    playerId: integer("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    game: text("game").notNull(),
+    action: text("action").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index("idx_moves_player").on(table.playerId, table.createdAt)]
+);
+
+/** Devices that have already moved in from the app the games lived in before. */
+export const moveIns = pgTable("move_ins", {
+  device: text("device").primaryKey(),
+  playerId: integer("player_id")
+    .notNull()
+    .references(() => players.id, { onDelete: "cascade" }),
+  createdAt: createdAt(),
+});

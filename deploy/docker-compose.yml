@@ -1,0 +1,72 @@
+# The game on one server: the web app, its database and an address of its own in the internet.
+# Nothing is shared with other projects on the same machine: no network, no folder and no port.
+name: cegielkowo
+
+services:
+  # Tailscale gives the game its own host name with HTTPS and lets the internet in (Funnel, serve.json).
+  # A host of its own matters: cookies do not tell ports apart, so another app must not share the name.
+  address:
+    image: tailscale/tailscale:v1.104.7
+    hostname: cegielkowo
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: cegielkowo
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_USERSPACE: "true"
+      TS_ACCEPT_DNS: "false"
+      TS_AUTH_ONCE: "true"
+    volumes:
+      - address:/var/lib/tailscale
+      - ./address:/config:ro
+    networks: [inside, outside]
+    mem_limit: 256m
+
+  web:
+    image: ghcr.io/akselnooit/cegielkowo:latest
+    restart: unless-stopped
+    network_mode: service:address
+    depends_on:
+      address:
+        condition: service_started
+      database:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://cegielkowo:${POSTGRES_PASSWORD:?}@database:5432/cegielkowo
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    pids_limit: 256
+
+  database:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cegielkowo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: cegielkowo
+    volumes:
+      - database:/var/lib/postgresql
+    networks: [inside]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cegielkowo"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    mem_limit: 512m
+
+networks:
+  # The database can be reached only from here.
+  inside:
+    internal: true
+  outside:
+
+volumes:
+  address:
+  database:

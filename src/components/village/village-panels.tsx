@@ -1,0 +1,366 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo } from "react";
+import {
+  BrickWall,
+  Check,
+  Coins,
+  Eye,
+  Handshake,
+  House,
+  LogOut,
+  Map as MapIcon,
+  PawPrint,
+  Play,
+  RefreshCw,
+  Star,
+  X,
+} from "lucide-react";
+import { NameForm } from "@/components/door/name-form";
+import { ask } from "@/components/shared/ask";
+import { leaveTo } from "@/components/shared/leave-to";
+import { Sheet, bigButton } from "@/components/shared/sheet";
+import { buildingPictures } from "@/components/village/village-pictures";
+import { pl } from "@/i18n/pl";
+import {
+  BUILDING_IDS,
+  HIGHEST_FLOOR,
+  canChoose,
+  construction,
+  floorOf,
+  resourceOf,
+  stepPrice,
+  type BuildingId,
+  type Site,
+  type Village,
+} from "@/lib/village";
+import type { Home, Neighbour } from "@/lib/world-view";
+
+const panelBody = "overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3 text-center";
+const quietButton =
+  "mx-auto h-12 px-4 rounded-xl border border-line bg-paper-elevated inline-flex items-center justify-center gap-2 text-base text-ink-muted";
+
+function usePictures(): Partial<Record<BuildingId, string>> {
+  return useMemo(() => {
+    try {
+      return buildingPictures();
+    } catch {
+      return {};
+    }
+  }, []);
+}
+
+export function BuildingPicture({ id, className }: { id: BuildingId; className: string }) {
+  const source = usePictures()[id];
+  return source ? <img src={source} alt="" draggable={false} className={className} /> : null;
+}
+
+/** Everything that can be built on a free plot, as pictures with the bricks for the first step. */
+export function BuildingPicker({
+  village,
+  plot,
+  bricks,
+  onChoose,
+  onClose,
+}: {
+  village: Village;
+  plot: number;
+  bricks: number;
+  onChoose: (building: BuildingId) => void;
+  onClose: () => void;
+}) {
+  const text = pl.game.village;
+  return (
+    <Sheet label={text.choose} onClose={onClose}>
+      <p
+        className="px-4 pt-4 pb-3 inline-flex items-center gap-2 text-2xl font-semibold tabular-nums"
+        aria-label={`${pl.game.bricks}: ${bricks}`}
+      >
+        <BrickWall className="w-7 h-7 text-terracotta" />
+        {bricks}
+      </p>
+      <ul className="grid grid-cols-3 gap-2 overflow-y-auto overscroll-contain px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        {BUILDING_IDS.filter((id) => canChoose(village, id, plot)).map((id) => {
+          const price = stepPrice(id, 1);
+          const Extra =
+            id === "petfarm"
+              ? PawPrint
+              : id === "market"
+                ? Handshake
+                : { bricks: BrickWall, gold: Coins, none: null }[resourceOf(id) ?? "none"];
+          return (
+            <li key={id}>
+              <button
+                type="button"
+                aria-label={`${text.buildings[id]}, ${pl.game.bricks}: ${price}`}
+                onClick={() => onChoose(id)}
+                className={`relative w-full rounded-xl border-2 bg-paper-elevated px-1 pt-1 pb-2 flex flex-col items-center ${
+                  price <= bricks ? "border-sage" : "border-line"
+                }`}
+              >
+                <BuildingPicture id={id} className="w-full max-w-28 aspect-square object-contain" />
+                <span className="w-full truncate text-sm text-ink-muted">{text.buildings[id]}</span>
+                <span className="inline-flex items-center gap-1 text-lg font-semibold tabular-nums">
+                  <BrickWall className="w-4 h-4 text-terracotta" />
+                  {price}
+                </span>
+                {Extra && (
+                  <span className="absolute left-1.5 top-1.5 w-8 h-8 rounded-full bg-brass-soft text-brass inline-flex items-center justify-center">
+                    <Extra className="w-5 h-5" />
+                  </span>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Sheet>
+  );
+}
+
+/** One building: how far it is, the button that lays bricks, and the door to what is inside. */
+export function BuildingCard({
+  site,
+  waiting,
+  bricks,
+  partners,
+  onLay,
+  onCollect,
+  onChange,
+  onEnter,
+  onFindPartner,
+  onClose,
+}: {
+  site: Site;
+  /** Bricks or gold that can be collected right now. */
+  waiting: number;
+  bricks: number;
+  /** Names of the villages the market trades with. */
+  partners: readonly string[];
+  onLay: (bricks: number) => void;
+  onCollect: () => void;
+  onChange: () => void;
+  onEnter: () => void;
+  onFindPartner: () => void;
+  onClose: () => void;
+}) {
+  const text = pl.game.village;
+  const { floor, laid, needed } = construction(site.building, site.bricks);
+  const laying = Math.min(needed - laid, bricks);
+  const gold = resourceOf(site.building) === "gold";
+  const Gathered = gold ? Coins : BrickWall;
+  return (
+    <Sheet label={text.buildings[site.building]} onClose={onClose}>
+      <div className={panelBody}>
+        <BuildingPicture id={site.building} className="mx-auto w-36 h-36 object-contain" />
+        <h2 className="text-2xl font-semibold text-ink">{text.buildings[site.building]}</h2>
+        <p className="flex justify-center gap-1" aria-label={`${text.steps}: ${floor}/${HIGHEST_FLOOR}`}>
+          {Array.from({ length: HIGHEST_FLOOR }, (_, i) => (
+            <Star key={i} className={`w-8 h-8 ${i < floor ? "fill-current text-brass" : "text-line-strong"}`} />
+          ))}
+        </p>
+
+        {waiting > 0 && (
+          <button
+            type="button"
+            aria-label={`${text.collect}, ${gold ? pl.game.gold : pl.game.bricks}: ${waiting}`}
+            onClick={onCollect}
+            className={`${bigButton} bg-brass text-paper`}
+          >
+            <Gathered className="w-8 h-8" />+{waiting}
+          </button>
+        )}
+        {site.building === "brickworks" && floor > 0 && (
+          <button
+            type="button"
+            aria-label={text.playBrickworks}
+            onClick={onEnter}
+            className={`${bigButton} bg-sage text-paper`}
+          >
+            <Play className="w-9 h-9 fill-current" />
+            <BrickWall className="w-8 h-8" />
+          </button>
+        )}
+        {site.building === "petfarm" && floor > 0 && (
+          <Link href="/games/pets" aria-label={pl.game.pets.title} className={`${bigButton} bg-sage text-paper`}>
+            <PawPrint className="w-10 h-10" />
+          </Link>
+        )}
+        {site.building === "market" && floor > 0 && (
+          <>
+            {partners.length > 0 && (
+              <p className="text-lg text-ink" aria-label={`${pl.world.partners}: ${partners.join(", ")}`}>
+                🤝 {partners.join(", ")}
+              </p>
+            )}
+            <button
+              type="button"
+              aria-label={pl.world.findPartner}
+              onClick={onFindPartner}
+              className={`${bigButton} bg-sage text-paper`}
+            >
+              <MapIcon className="w-9 h-9" />
+              <Handshake className="w-9 h-9" />
+            </button>
+          </>
+        )}
+
+        {needed > 0 && (
+          <>
+            <div
+              className="h-5 rounded-full bg-paper-muted overflow-hidden"
+              role="progressbar"
+              aria-label={pl.game.bricks}
+              aria-valuemin={0}
+              aria-valuemax={needed}
+              aria-valuenow={laid}
+            >
+              <div
+                className="h-full rounded-full bg-terracotta transition-[width]"
+                style={{ width: `${(laid / needed) * 100}%` }}
+              />
+            </div>
+            <p className="text-lg font-semibold tabular-nums text-ink-muted" aria-hidden="true">
+              {laid} / {needed}
+            </p>
+            <button
+              type="button"
+              disabled={laying <= 0}
+              aria-label={`${text.lay}: ${laying}`}
+              onClick={() => onLay(laying)}
+              className={`${bigButton} bg-terracotta text-paper`}
+            >
+              <BrickWall className="w-8 h-8" />
+              {laying}
+            </button>
+          </>
+        )}
+        {site.bricks === 0 && (
+          <button
+            type="button"
+            aria-label={text.chooseOther}
+            title={text.chooseOther}
+            onClick={onChange}
+            className={quietButton}
+          >
+            <RefreshCw className="w-6 h-6" />
+          </button>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/** A market with a sign whether it is there: green for yes, red for not yet. */
+function MarketSign({ name, there }: { name: string; there: boolean }) {
+  const Sign = there ? Check : X;
+  return (
+    <div className="flex-1 min-w-0 rounded-xl bg-paper-elevated border border-line p-2">
+      <div className="relative mx-auto w-20">
+        <BuildingPicture id="market" className={`w-20 h-20 object-contain ${there ? "" : "opacity-30 grayscale"}`} />
+        <span
+          className={`absolute -right-1 -bottom-1 w-8 h-8 rounded-full text-paper inline-flex items-center justify-center ${
+            there ? "bg-sage" : "bg-terracotta"
+          }`}
+        >
+          <Sign className="w-6 h-6" />
+        </span>
+      </div>
+      <p className="mt-2 truncate text-sm text-ink-muted">{name}</p>
+    </div>
+  );
+}
+
+const hasMarket = (village: Village) => village.some((site) => site.building === "market" && floorOf(site) > 0);
+
+/** Somebody else's village: have a look at it, and trade with it when both have a market. */
+export function VillageCard({
+  home,
+  neighbour,
+  onTrade,
+  onVisit,
+  onClose,
+}: {
+  home: Home;
+  neighbour: Neighbour;
+  onTrade: (trade: boolean) => void;
+  onVisit: () => void;
+  onClose: () => void;
+}) {
+  const text = pl.world;
+  const trading = home.partners.includes(neighbour.id);
+  const [mine, theirs] = [hasMarket(home.village), hasMarket(neighbour.village)];
+  const buildings = neighbour.village.filter((site) => floorOf(site) > 0).length;
+  return (
+    <Sheet label={neighbour.name} onClose={onClose}>
+      <div className={panelBody}>
+        <h2 className="px-12 text-2xl font-semibold text-ink break-words">{neighbour.name}</h2>
+        <p
+          className="inline-flex items-center gap-2 text-xl tabular-nums text-ink-muted"
+          aria-label={`${text.buildings}: ${buildings}`}
+        >
+          <House className="w-6 h-6" />
+          {buildings}
+        </p>
+        <button type="button" aria-label={text.visit} onClick={onVisit} className={`${bigButton} bg-brass text-paper`}>
+          <Eye className="w-10 h-10" />
+        </button>
+        {trading ? (
+          <>
+            <p className="rounded-2xl bg-sage-soft py-3 text-lg text-sage">🤝 {text.trading}</p>
+            <button type="button" onClick={() => onTrade(false)} className={quietButton}>
+              {text.endTrade}
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="flex gap-2">
+              <MarketSign name={home.name} there={mine} />
+              <MarketSign name={neighbour.name} there={theirs} />
+            </div>
+            <button
+              type="button"
+              disabled={!mine || !theirs}
+              onClick={() => onTrade(true)}
+              className={`${bigButton} bg-sage text-paper`}
+            >
+              <Handshake className="w-10 h-10" />
+              {text.trade}
+            </button>
+            {(!mine || !theirs) && (
+              <p className="text-base text-ink-muted">{mine ? text.theyNeedMarket : text.needMarket}</p>
+            )}
+          </>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/** The village of the player itself: its name, and the way out. */
+export function HomeCard({
+  name,
+  onRenamed,
+  onClose,
+}: {
+  name: string;
+  onRenamed: (data: Record<string, unknown>) => void;
+  onClose: () => void;
+}) {
+  async function leave() {
+    await ask("/api/logout", {});
+    leaveTo("/login");
+  }
+  return (
+    <Sheet label={pl.world.rename} onClose={onClose}>
+      <div className={`${panelBody} pt-16`}>
+        <NameForm action="rename" initial={name} submit={pl.world.save} onNamed={onRenamed} />
+        <button type="button" onClick={() => void leave()} className={`${quietButton} mt-4`}>
+          <LogOut className="w-5 h-5" />
+          {pl.world.logout}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
