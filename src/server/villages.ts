@@ -266,21 +266,6 @@ export async function saveLook(playerId: number, look: Look): Promise<void> {
   await db.update(players).set({ look }).where(eq(players.id, playerId));
 }
 
-/** Puts a village brought from elsewhere on the plots of a player who has not laid a single brick yet. */
-export async function copyVillage(tx: Executor, playerId: number, brought: Village): Promise<void> {
-  const row = await ownVillage(tx, playerId, true);
-  if (!row || brought.length === 0) return;
-  const [{ laid }] = await tx
-    .select({ laid: sql<number>`COALESCE(SUM(${sites.bricks}), 0)::int` })
-    .from(sites)
-    .where(eq(sites.villageId, row.id));
-  if (laid > 0) return;
-  await tx.delete(sites).where(eq(sites.villageId, row.id));
-  await tx
-    .insert(sites)
-    .values(brought.map(({ plot, building, bricks }) => ({ villageId: row.id, plot, building, bricks })));
-}
-
 /** The villages around the one of a player, closest first. Nobody learns who lives there. */
 export async function neighboursOf(playerId: number): Promise<Neighbour[]> {
   const db = await getDb();

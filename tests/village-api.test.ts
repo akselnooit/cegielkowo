@@ -2,7 +2,6 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { cookieJar, give, request, resetWorld, settle, signIn } from "./helpers";
 import { POST as play } from "@/app/api/games/route";
-import { POST as moveIn } from "@/app/api/move-in/route";
 import { GET, POST } from "@/app/api/village/route";
 import { pl } from "@/i18n/pl";
 import { FIRST_GAME_STATE, type GameState } from "@/lib/games";
@@ -228,50 +227,6 @@ describe("playing", () => {
     );
     expect((await move("round-0000000000005", pets)).status).toBe(429);
     expect((await look()).wallet.bricks).toBe(0);
-  });
-});
-
-describe("moving in", () => {
-  const luggage = {
-    device: "device-0001",
-    games: { wallet: { gold: 40, bricks: 60 }, creatures: { level: 12, squad: 30 } },
-    village: [{ plot: 40, building: "castle", bricks: 200 }],
-  };
-  const bring = (body: unknown) => moveIn(request("/api/move-in", body));
-
-  it("adds what the device brings, with the village, exactly once", async () => {
-    const playerId = await settle("ala", 7);
-    expect((await bring({ luggage, withVillage: true })).status).toBe(200);
-    const home = await look();
-    expect(home.wallet).toEqual({ gold: 40, bricks: 67 });
-    expect(home.village).toEqual([site(40, "castle", 200)]);
-    expect((await gamesOf(playerId)).creatures.level).toBe(12);
-
-    expect((await bring({ luggage, withVillage: true })).status).toBe(409);
-    expect((await look()).wallet.bricks).toBe(67);
-    await settle("ola");
-    expect((await bring({ luggage, withVillage: true })).status).toBe(409);
-  });
-
-  it("leaves the village behind when the player says so or has already built something", async () => {
-    await settle("ala");
-    await bring({ luggage, withVillage: false });
-    expect((await look()).village).toEqual([]);
-
-    await settle("ola", 5);
-    await order({ action: "build", plot: 1, building: "garden" });
-    await order({ action: "lay", plot: 1, bricks: 5 });
-    await bring({ luggage: { ...luggage, device: "device-0002" }, withVillage: true });
-    const home = await look();
-    expect(home.village).toEqual([site(1, "garden", 5)]);
-    expect(home.wallet).toEqual({ gold: 40, bricks: 60 });
-  });
-
-  it("refuses an empty or unreadable suitcase", async () => {
-    await settle("ala");
-    for (const body of [null, {}, { luggage: {} }, { luggage: { device: "device-0003" } }]) {
-      expect((await bring(body)).status).toBe(400);
-    }
   });
 });
 

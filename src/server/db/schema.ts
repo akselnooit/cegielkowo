@@ -104,12 +104,3 @@ export const moves = pgTable(
   },
   (table) => [index("idx_moves_player").on(table.playerId, table.createdAt)]
 );
-
-/** Devices that have already moved in from the app the games lived in before. */
-export const moveIns = pgTable("move_ins", {
-  device: text("device").primaryKey(),
-  playerId: integer("player_id")
-    .notNull()
-    .references(() => players.id, { onDelete: "cascade" }),
-  createdAt: createdAt(),
-});

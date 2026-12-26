@@ -1,10 +1,8 @@
 import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { applyMove, parseGameState, type GameMove, type GameState } from "@/lib/games";
-import { withMoveIn, type MoveIn } from "@/lib/move-in";
 import { getDb, schema, type Executor } from "@/server/db";
-import { copyVillage } from "@/server/villages";
 
-const { players, moves, moveIns } = schema;
+const { players, moves } = schema;
 
 /** Nobody finishes that many rounds in an hour; whoever sends more is not playing. */
 const MOST_MOVES_AN_HOUR = 400;
@@ -73,25 +71,5 @@ export async function playMove(
       .delete(moves)
       .where(and(eq(moves.playerId, playerId), lt(moves.createdAt, new Date(now.getTime() - KEEP_MOVES))));
     return done.state;
-  });
-}
-
-/**
- * Adds what a device brings from the app the games lived in before. Every device can do that once.
- * The village comes along only when the player wants it and has not laid a single brick yet.
- */
-export async function moveIn(playerId: number, brought: MoveIn, withVillage: boolean): Promise<boolean> {
-  const db = await getDb();
-  return db.transaction(async (tx) => {
-    const state = await lockedState(tx, playerId);
-    const [fresh] = await tx
-      .insert(moveIns)
-      .values({ device: brought.device, playerId })
-      .onConflictDoNothing()
-      .returning({ device: moveIns.device });
-    if (!fresh) return false;
-    await saveState(tx, playerId, withMoveIn(state, brought));
-    if (withVillage) await copyVillage(tx, playerId, brought.village);
-    return true;
   });
 }
