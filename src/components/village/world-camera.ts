@@ -7,6 +7,10 @@ const CLOSEST = 10;
 const CLOSE_TILT = 0.86;
 /** The world is looked at almost like a map. */
 const MAP_TILT = 1.2;
+/** On foot the eye is behind the figure, a little above its head, and sees more to the sides. */
+const AFOOT = { distance: 6.6, pitch: 0.36, height: 1.05, fov: { upright: 66, wide: 50 } };
+const FLIGHT_SECONDS = 0.9;
+const FOV = 36;
 /** Half of the widest view: about seven villages side by side. */
 const WIDEST = WORLD_GAP * 3.6;
 const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -27,13 +31,19 @@ interface Bounds {
  * looks, so that near the ground one sees the creatures and not only their heads.
  */
 export class WorldCamera {
-  readonly camera = new THREE.PerspectiveCamera(36, 1, 1, 420);
+  readonly camera = new THREE.PerspectiveCamera(FOV, 1, 1, 420);
   private now: View = { x: 0, z: 0, distance: 60 };
   private goal: View = { ...this.now };
   private bounds: Bounds = { left: -VILLAGE_EDGE, right: VILLAGE_EDGE, back: -VILLAGE_EDGE, front: VILLAGE_EDGE };
   private width = 1;
   private height = 1;
-  private readonly half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+  private readonly half = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+  private afoot: { x: number; z: number; turn: number; distance: number } | null = null;
+  /** Seconds left of the flight down to the figure or back up, and where it began. */
+  private flight = 0;
+  private readonly start = { eye: new THREE.Vector3(), look: new THREE.Vector3(), fov: FOV };
+  private readonly eye = new THREE.Vector3();
+  private readonly look = new THREE.Vector3();
   private readonly ray = new THREE.Raycaster();
   private readonly spot = new THREE.Vector2();
 
@@ -79,6 +89,10 @@ export class WorldCamera {
     return this.now;
   }
 
+  get isAfoot(): boolean {
+    return this.afoot !== null;
+  }
+
   /** Pixels for one unit of the ground in the middle of the picture. */
   get scale(): number {
     return this.height / (2 * this.half * this.now.distance);
@@ -97,17 +111,71 @@ export class WorldCamera {
   }
 
   private place(): void {
-    const { x, z, distance } = this.now;
-    const { lerp, smoothstep } = THREE.MathUtils;
-    const high = this.camera.aspect < 1 ? 1.03 : 0.93;
-    const tilt = lerp(lerp(CLOSE_TILT, high, smoothstep(distance, CLOSEST, 55)), MAP_TILT, smoothstep(distance, 180, 600));
-    this.camera.position.set(x, distance * Math.sin(tilt), z + distance * Math.cos(tilt));
-    this.camera.lookAt(x, 0, z);
-    // From a single creature to the whole world is a long way; the depth is only as deep as needed.
-    this.camera.near = Math.max(1, distance * 0.2);
-    this.camera.far = distance * 3 + 300;
-    this.camera.updateProjectionMatrix();
-    this.camera.updateMatrixWorld();
+    const { eye, look, camera } = this;
+    let fov = FOV;
+    if (this.afoot) {
+      const { x, z, turn, distance } = this.afoot;
+      const back = distance * Math.cos(AFOOT.pitch);
+      eye.set(x - Math.sin(turn) * back, AFOOT.height + distance * Math.sin(AFOOT.pitch), z - Math.cos(turn) * back);
+      look.set(x + Math.sin(turn) * 1.6, AFOOT.height + 0.25, z + Math.cos(turn) * 1.6);
+      fov = camera.aspect < 1 ? AFOOT.fov.upright : AFOOT.fov.wide;
+      camera.near = 0.2;
+      camera.far = 260;
+    } else {
+      const { x, z, distance } = this.now;
+      const { lerp, smoothstep } = THREE.MathUtils;
+      const high = camera.aspect < 1 ? 1.03 : 0.93;
+      const low = lerp(CLOSE_TILT, high, smoothstep(distance, CLOSEST, 55));
+      const tilt = lerp(low, MAP_TILT, smoothstep(distance, 180, 600));
+      eye.set(x, distance * Math.sin(tilt), z + distance * Math.cos(tilt));
+      look.set(x, 0, z);
+      // From a single creature to the whole world is a long way; the depth is only as deep as needed.
+      camera.near = this.flight > 0 ? 0.5 : Math.max(1, distance * 0.2);
+      camera.far = distance * 3 + 300;
+    }
+    if (this.flight > 0) {
+      const share = THREE.MathUtils.smoothstep(1 - this.flight / FLIGHT_SECONDS, 0, 1);
+      eye.lerpVectors(this.start.eye, eye, share);
+      look.lerpVectors(this.start.look, look, share);
+      fov = THREE.MathUtils.lerp(this.start.fov, fov, share);
+    }
+    camera.position.copy(eye);
+    camera.lookAt(look);
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  }
+
+  private takeOff(): void {
+    this.flight = FLIGHT_SECONDS;
+    this.start.eye.copy(this.eye);
+    this.start.look.copy(this.look);
+    this.start.fov = this.camera.fov;
+  }
+
+  /** Stays behind somebody on foot. `sight` is how far it can see before a wall is in the way. */
+  follow({ x, z, turn }: Point & { turn: number }, sight: number, dt: number): void {
+    if (!this.afoot) this.takeOff();
+    const wanted = THREE.MathUtils.clamp(sight - 0.25, 1.4, AFOOT.distance);
+    const before = this.afoot?.distance ?? wanted;
+    // In front of a wall at once, and back only slowly, so that corners do not make the picture jump.
+    const distance = wanted < before ? wanted : before + (wanted - before) * Math.min(1, dt * 2);
+    this.afoot = { x, z, turn, distance };
+    this.now = { x, z, distance: 26 };
+    this.flight = Math.max(0, this.flight - dt);
+    this.place();
+  }
+
+  /** The line of sight from the head of the figure to the eye, for finding out what is in the way. */
+  static readonly behind = { height: AFOOT.height, slope: Math.tan(AFOOT.pitch), most: AFOOT.distance / Math.cos(AFOOT.pitch) };
+
+  /** Rises from the figure and looks at the world from above again. */
+  rise(): void {
+    if (!this.afoot) return;
+    this.takeOff();
+    this.afoot = null;
+    this.now = this.limited(this.now);
+    this.goal = this.limited({ ...this.now, distance: this.villageDistance * 0.55 });
   }
 
   /** Looks at a village with all these plots in sight, but at least at a few around them. */
@@ -185,6 +253,7 @@ export class WorldCamera {
   }
 
   update(dt: number): void {
+    this.flight = Math.max(0, this.flight - dt);
     const share = Math.min(1, dt * 6);
     // The distance changes by factors, so that a long flight is as smooth at its end as at its start.
     this.now.distance *= (this.goal.distance / this.now.distance) ** share;

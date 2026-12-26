@@ -1,4 +1,5 @@
 import { and, asc, count, eq, inArray, max, or, sql } from "drizzle-orm";
+import { parseLook, type Look } from "@/lib/avatar";
 import { emptied, inStore, settled, type TradeBook } from "@/lib/trade";
 import {
   canChoose,
@@ -13,7 +14,6 @@ import {
   type Village,
 } from "@/lib/village";
 import { nameKey } from "@/lib/village-name";
-import type { Wallet } from "@/lib/wallet";
 import type { Home, Neighbour } from "@/lib/world-view";
 import { stepsBetween } from "@/lib/world";
 import { getDb, schema, type Executor } from "@/server/db";
@@ -90,8 +90,11 @@ export function marketFloor(village: Village): number {
   return Math.max(0, ...village.filter((site) => site.building === "market").map(floorOf));
 }
 
+/** What the home of a player needs to know about the player. */
+type Owner = Pick<Home, "wallet" | "look">;
+
 /** A village with everything on it and its book kept up to now. */
-async function readHome(db: Executor, row: VillageRow, wallet: Wallet, now: Date): Promise<Home> {
+async function readHome(db: Executor, row: VillageRow, owner: Owner, now: Date): Promise<Home> {
   const village = await readSites(db, row.id, now);
   const partners = await partnersOf(db, row.id);
   const book = settled(row.book, marketFloor(village), partners.length, now.getTime());
@@ -102,25 +105,25 @@ async function readHome(db: Executor, row: VillageRow, wallet: Wallet, now: Date
     village: village.map((site) => (site.building === "market" ? { ...site, gathered: inStore(book) } : site)),
     book,
     partners,
-    wallet,
+    ...owner,
     now: now.getTime(),
   };
 }
 
-async function walletOf(db: Executor, playerId: number, lock = false): Promise<Wallet> {
+async function ownerOf(db: Executor, playerId: number, lock = false): Promise<Owner> {
   const query = db
-    .select({ gold: players.gold, bricks: players.bricks })
+    .select({ gold: players.gold, bricks: players.bricks, look: players.look })
     .from(players)
     .where(eq(players.id, playerId));
-  const [wallet] = lock ? await query.for("update") : await query;
-  return wallet;
+  const [{ look, ...wallet }] = lock ? await query.for("update") : await query;
+  return { wallet, look: parseLook(look) };
 }
 
 /** The village of a player as it is now, or null when it has not been founded yet. */
 export async function homeOf(playerId: number, now = new Date()): Promise<Home | null> {
   const db = await getDb();
   const row = await ownVillage(db, playerId);
-  return row && readHome(db, row, await walletOf(db, playerId), now);
+  return row && readHome(db, row, await ownerOf(db, playerId), now);
 }
 
 function saveBook(tx: Executor, villageId: number, book: TradeBook) {
@@ -153,14 +156,14 @@ async function changeHome(
   const db = await getDb();
   return db.transaction(async (tx) => {
     // Always the player first and the village second, so that two changes never wait for each other forever.
-    const wallet = await walletOf(tx, playerId, true);
+    const owner = await ownerOf(tx, playerId, true);
     const row = await ownVillage(tx, playerId, true);
     if (!row) return null;
-    const home = await readHome(tx, row, wallet, now);
+    const home = await readHome(tx, row, owner, now);
     await saveBook(tx, row.id, { ...home.book, seenAt: now.getTime() });
     const amount = await work(tx, home);
     const changed = await ownVillage(tx, playerId);
-    return { home: await readHome(tx, changed!, await walletOf(tx, playerId), now), amount };
+    return { home: await readHome(tx, changed!, await ownerOf(tx, playerId), now), amount };
   });
 }
 
@@ -255,6 +258,12 @@ export async function renameVillage(playerId: number, name: string): Promise<"re
     await tx.update(villages).set({ name, nameKey: nameKey(name) }).where(eq(villages.ownerId, playerId));
     return "renamed";
   });
+}
+
+/** Dresses the figure of a player. */
+export async function saveLook(playerId: number, look: Look): Promise<void> {
+  const db = await getDb();
+  await db.update(players).set({ look }).where(eq(players.id, playerId));
 }
 
 /** Puts a village brought from elsewhere on the plots of a player who has not laid a single brick yet. */

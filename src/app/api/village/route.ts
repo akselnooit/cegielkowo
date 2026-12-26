@@ -1,3 +1,4 @@
+import { parseLook } from "@/lib/avatar";
 import { isBuildingId, isPlot } from "@/lib/village";
 import { problemWith, tidyName } from "@/lib/village-name";
 import { isCount } from "@/lib/values";
@@ -10,6 +11,7 @@ import {
   layBricks,
   markPlaying,
   renameVillage,
+  saveLook,
 } from "@/server/villages";
 
 const MOST_BRICKS_AT_ONCE = 2000;
@@ -20,13 +22,19 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  return act(request, async (playerId, { action, name: raw, plot, building, bricks }) => {
+  return act(request, async (playerId, { action, name: raw, look: dressed, plot, building, bricks }) => {
     if (action === "found" || action === "rename") {
       const name = tidyName(typeof raw === "string" ? raw : "");
       const problem = problemWith(name);
       if (problem) throw new Refusal(400, problem);
       const done = await (action === "found" ? foundVillage(playerId, name) : renameVillage(playerId, name));
       if (done === "taken") throw new Refusal(409, "taken");
+      return { home: await homeOf(playerId) };
+    }
+    if (action === "dress") {
+      const look = parseLook(dressed);
+      if (!look) throw new Refusal(400, "invalid");
+      await saveLook(playerId, look);
       return { home: await homeOf(playerId) };
     }
     if (action === "playing") return { home: await markPlaying(playerId) };

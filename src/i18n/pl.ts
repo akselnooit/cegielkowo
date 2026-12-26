@@ -89,6 +89,20 @@ export const pl = {
     logout: "Wyloguj",
   },
 
+  walk: {
+    enter: "Wejdź do wioski i pochodź",
+    visitors: "Goście w Twojej wiosce",
+    above: "Spójrz z góry",
+    dress: "Ubierz swoją postać",
+    emote: "Wyślij obrazek",
+    acts: { wave: "Pomachaj", jump: "Podskocz", jacks: "Pajacyki", flip: "Salto", dance: "Zatańcz" },
+    parts: { hat: "Czapka", hair: "Fryzura", hairColor: "Kolor włosów", skin: "Buzia", outfit: "Ubranie" },
+    previous: "poprzednie",
+    next: "następne",
+    random: "Wylosuj",
+    done: "Gotowe",
+  },
+
   game: {
     title: "Gry",
     others: "Wszystkie gry",

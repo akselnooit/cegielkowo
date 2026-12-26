@@ -13,6 +13,8 @@ export const players = pgTable("players", {
   creatures: jsonb("creatures").notNull().default({}),
   snakes: jsonb("snakes").notNull().default({}),
   cars: jsonb("cars").notNull().default({}),
+  /** How the figure of the player looks; null until it has been dressed for the first time. */
+  look: jsonb("look"),
   createdAt: createdAt(),
 });
 

@@ -96,6 +96,8 @@ export interface ScreenPoint {
   y: number;
   /** Pixels per unit of the scene at this place. */
   scale: number;
+  /** False for a place behind the eye, which cannot be seen. */
+  ahead: boolean;
 }
 
 /** Numbers and words over the scene, drawn on a flat canvas on top of it so that they stay sharp. */
@@ -125,12 +127,14 @@ export class LabelLayer {
 
   project(x: number, y: number, z: number): ScreenPoint {
     this.point.set(x, y, z).applyMatrix4(this.camera.matrixWorldInverse);
+    const ahead = this.point.z < -0.1;
     const depth = Math.max(0.1, -this.point.z);
     this.point.applyMatrix4(this.camera.projectionMatrix);
     return {
       x: ((this.point.x + 1) / 2) * this.width,
       y: ((1 - this.point.y) / 2) * this.height,
       scale: (this.height / 2 / depth) * this.camera.projectionMatrix.elements[5],
+      ahead,
     };
   }
 
@@ -170,6 +174,19 @@ export class LabelLayer {
     ctx.fillStyle = fill;
     ctx.fillText(text, at.x, at.y + size * 0.04);
     return width;
+  }
+
+  /** The stick under a finger: a ring where the finger came down, and a knob that follows it. */
+  stick(middle: { x: number; y: number }, radius: number, right: number, up: number): void {
+    const ctx = this.context;
+    const disc = (x: number, y: number, size: number, fill: string) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.arc(x, y, size, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    disc(middle.x, middle.y, radius, "rgba(255, 255, 255, 0.35)");
+    disc(middle.x + right * radius, middle.y - up * radius, radius * 0.45, "rgba(255, 255, 255, 0.9)");
   }
 
   /** Bricks still missing for the next step, over a bar that fills up with every brick laid. */

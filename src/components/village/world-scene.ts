@@ -1,15 +1,22 @@
 import * as THREE from "three";
+import { HEAD_TOP } from "@/components/people/avatar-model";
+import { People, type Figure } from "@/components/people/people";
+import { Walker } from "@/components/people/walker";
 import { CreatureBatch } from "@/components/shared/creature-figure";
-import { LabelLayer, Sparks } from "@/components/shared/effects";
+import { LabelLayer, Sparks, type ScreenPoint } from "@/components/shared/effects";
 import { PartBatch } from "@/components/shared/part-batch";
 import { MapBuildings } from "@/components/village/map-buildings";
+import { villageObstacles } from "@/components/village/obstacles";
+import { Sky } from "@/components/village/sky";
 import { PetShapes } from "@/components/village/village-pets";
 import { LOADS, MOST_VISITED, VillageModel } from "@/components/village/village-model";
 import { MOST_WAGONS, Wagons, type Trip } from "@/components/village/wagons";
 import { WorldCamera } from "@/components/village/world-camera";
-import { WorldGround } from "@/components/village/world-ground";
+import { MEADOW, WorldGround } from "@/components/village/world-ground";
+import type { Look } from "@/lib/avatar";
 import { TRIP_SECONDS, inStore, settled, tripsMade } from "@/lib/trade";
 import {
+  PLOT_GAP,
   WORTH_COLLECTING,
   construction,
   floorOf,
@@ -22,7 +29,9 @@ import {
   type Village,
 } from "@/lib/village";
 import { MOST_VILLAGERS } from "@/lib/village-people";
+import { clearSight, type Obstacle } from "@/lib/walking";
 import {
+  MAIN_PATH,
   VILLAGE_EDGE,
   WORLD_GAP,
   cellAt,
@@ -49,6 +58,10 @@ const GOLD = new THREE.Color(0xf0b32e);
 /** On the map a wagon would be a dot, so it is never drawn shorter than this many pixels. */
 const WAGON_PIXELS = 15;
 const WAGON_LENGTH = 3.4;
+/** Visitors are small, so from above they are drawn at least this tall. */
+const FIGURE_PIXELS = 24;
+/** Names of others are shown up to this distance on foot. */
+const NAME_DISTANCE = 45;
 
 /** What the creatures think of in front of a building. */
 const THOUGHTS: Record<BuildingId, string> = {
@@ -75,6 +88,9 @@ const THOUGHTS: Record<BuildingId, string> = {
   tower: "🔭",
   castle: "👑",
 };
+
+/** How far the stick goes, in pixels. */
+export const STICK_RADIUS = 58;
 
 /** What a finger has touched. */
 export type Touched = { kind: "plot"; plot: number } | { kind: "village"; id: number };
@@ -105,6 +121,8 @@ export class WorldScene {
   private readonly loads: PartBatch;
   private readonly wagons: Wagons;
   private readonly shapes = new PetShapes();
+  private readonly people: People;
+  private readonly sky: Sky;
   private readonly models = new Map<number, VillageModel>();
   private readonly disposables: { dispose(): void }[] = [];
 
@@ -121,13 +139,17 @@ export class WorldScene {
   /** Where the bubbles and the name plates are on the screen; children touch those themselves. */
   private plates: { touched: Touched; x: number; y: number; width: number; height: number }[] = [];
   private clock = 0;
+  /** The figure of the player, while it walks through the world. */
+  walker: Walker | null = null;
+  /** The middle of the stick under the finger, while there is one. */
+  stickAt: { x: number; y: number } | null = null;
+  private readonly walls = new Map<string, Obstacle[]>();
 
   constructor(canvas: HTMLCanvasElement, labelCanvas: HTMLCanvasElement) {
     this.labels = new LabelLayer(labelCanvas, this.view.camera);
     this.renderer = this.keep(new THREE.WebGLRenderer({ canvas, antialias: true }));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene.background = new THREE.Color(0xa9c88b);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c79a, 1.9));
     this.keep(this.sun);
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -143,6 +165,8 @@ export class WorldScene {
     this.loads = this.keep(new PartBatch(new THREE.BoxGeometry(0.62, 0.3, 0.4), new THREE.MeshLambertMaterial(), 150));
     this.scene.add(this.loads.mesh);
     this.wagons = this.keep(new Wagons(this.scene));
+    this.people = this.keep(new People(this.scene));
+    this.sky = this.keep(new Sky(this.scene, MEADOW));
     this.keep(this.shapes);
   }
 
@@ -160,7 +184,7 @@ export class WorldScene {
   }
 
   private get isFull(): boolean {
-    return this.view.scale >= FULL_VIEW;
+    return this.walker !== null || this.view.scale >= FULL_VIEW;
   }
 
   // What there is in the world ---------------------------------------------------------------------------
@@ -201,6 +225,7 @@ export class WorldScene {
       }
     }
     this.laid = this.mapped = "";
+    this.walls.clear();
     this.view.setWorld(this.settlements.map(({ middle }) => middle));
     if (first) this.view.frame(middleOf(home.slot), home.village.map(({ plot }) => plot));
     for (const [id, model] of this.models) {
@@ -232,6 +257,12 @@ export class WorldScene {
     return away < VILLAGE_EDGE + 6 ? settlement.id : null;
   }
 
+  /** How many others walk through the village of the player right now. */
+  visitorsAtHome(others: readonly Figure[]): number {
+    const { x, z } = this.ownMiddle;
+    return others.filter((other) => Math.max(Math.abs(other.x - x), Math.abs(other.z - z)) < VILLAGE_EDGE + 3).length;
+  }
+
   // Moving around ----------------------------------------------------------------------------------------
 
   goHome(): void {
@@ -247,6 +278,50 @@ export class WorldScene {
   openMap(): void {
     const { x, z } = this.ownMiddle;
     this.view.flyTo({ x, z }, Math.max(this.view.villageDistance * 2.4, this.view.farthest * 0.45));
+  }
+
+  /** Puts the figure of the player on the main path of a village and goes down to it. */
+  startWalk(villageId: number, name: string, look: Look): void {
+    const settlement = this.settlements.find(({ id }) => id === villageId) ?? this.settlements[0];
+    if (!settlement) return;
+    const { x, z } = settlement.middle;
+    // On the quiet path beside the main one, because there the wagons drive.
+    this.walker = new Walker({ x: x - MAIN_PATH, z: z + MAIN_PATH + PLOT_GAP * 1.3, heading: Math.PI }, name, look);
+    this.sky.show(true);
+  }
+
+  endWalk(): void {
+    this.walker = null;
+    this.stickAt = null;
+    this.sky.show(false);
+    this.view.rise();
+  }
+
+  /** Walls and trunks around a place. They are looked up once for every cell. */
+  private wallsAround(place: Point): Obstacle[] {
+    const cell = cellAt(place);
+    const key = keyOf(cell);
+    let walls = this.walls.get(key);
+    if (!walls) {
+      const settlement = this.byCell.get(key);
+      walls = [
+        ...this.ground.trunksIn(cell, settlement !== undefined),
+        ...(settlement ? villageObstacles(settlement.village, settlement.middle) : []),
+      ];
+      this.walls.set(key, walls);
+    }
+    return walls.filter(
+      ({ left, right, back, front }) =>
+        left < place.x + 10 && right > place.x - 10 && back < place.z + 10 && front > place.z - 10
+    );
+  }
+
+  private walk(walker: Walker, dt: number): void {
+    const walls = this.wallsAround(walker);
+    walker.move(dt, walls);
+    const { height, slope, most } = WorldCamera.behind;
+    const sight = clearSight(walker, walker.turn + Math.PI, height, slope, most, walls);
+    this.view.follow(walker, sight, dt);
   }
 
   touchedAt(x: number, y: number): Touched | null {
@@ -299,10 +374,11 @@ export class WorldScene {
   // Drawing ----------------------------------------------------------------------------------------------
 
   private cellsInSight(): Cell[] {
-    const { left, right, back, front } = this.view.footprint();
-    const from = cellAt({ x: left, z: back });
-    const to = cellAt({ x: right, z: front });
     const { column, row } = cellAt(this.view.view);
+    // On foot one looks to the horizon, and the fog begins before the second village.
+    const { left, right, back, front } = this.walker ? { left: 0, right: 0, back: 0, front: 0 } : this.view.footprint();
+    const from = this.walker ? { column: column - 1, row: row - 1 } : cellAt({ x: left, z: back });
+    const to = this.walker ? { column: column + 1, row: row + 1 } : cellAt({ x: right, z: front });
     const cells: (Cell & { away: number })[] = [];
     for (let c = from.column; c <= to.column; c++) {
       for (let r = from.row; r <= to.row; r++) {
@@ -378,7 +454,7 @@ export class WorldScene {
   private moveSun(): void {
     const { x, z, distance } = this.view.view;
     this.sun.castShadow = this.isFull;
-    const reach = Math.min(130, 5 + distance * 0.42 * Math.max(1, this.view.camera.aspect));
+    const reach = this.walker ? 34 : Math.min(130, 5 + distance * 0.42 * Math.max(1, this.view.camera.aspect));
     const [cx, cz] = [Math.round(x), Math.round(z)];
     this.sun.position.set(cx - 50, 100, cz + 58);
     this.sun.target.position.set(cx, 0, cz);
@@ -389,8 +465,8 @@ export class WorldScene {
     box.updateProjectionMatrix();
   }
 
-  private isOnScreen({ x, y }: { x: number; y: number }): boolean {
-    return x > -60 && x < this.labels.width + 60 && y > -40 && y < this.labels.height + 40;
+  private isOnScreen({ x, y, ahead }: ScreenPoint): boolean {
+    return ahead && x > -60 && x < this.labels.width + 60 && y > -40 && y < this.labels.height + 40;
   }
 
   private bubble(plot: number, resource: Resource, amount: number, size: number): void {
@@ -462,20 +538,44 @@ export class WorldScene {
     }
   }
 
-  /** One picture of the world. `now` is the clock of the server. */
-  draw(bricks: number, dt: number, now: number): void {
+  /** Names and pictures over the heads of everybody on foot. */
+  private drawFigures(figures: readonly Figure[], size: number): void {
+    for (const { who, name, x, z, emote } of figures) {
+      // Whoever jumps takes the name and the picture along.
+      const at = this.labels.project(x, HEAD_TOP * size + 0.25 + this.people.liftOf(who) * size, z);
+      if (!this.isOnScreen(at)) continue;
+      const own = who === 0;
+      const letters = Math.min(18, Math.max(12, at.scale * 0.24));
+      const { x: midX, z: midZ } = this.view.view;
+      const isNear = !this.walker || Math.hypot(x - midX, z - midZ) < NAME_DISTANCE;
+      if (!own && isNear) this.labels.write(name, at, letters, "#1c1b19", "rgba(255, 255, 255, 0.85)");
+      if (!emote) continue;
+      const big = Math.min(own ? 44 : 54, Math.max(28, at.scale * 0.62));
+      const y = at.y - (own || !isNear ? big * 0.5 : letters + big * 0.75) + Math.sin(this.clock * 7) * 2;
+      this.labels.write(emote, { x: at.x, y }, big, "#1c1b19", "rgba(255, 255, 255, 0.95)");
+    }
+  }
+
+  /** One picture of the world. `now` is the clock of the server, `others` is everybody else on foot. */
+  draw(bricks: number, dt: number, now: number, others: readonly Figure[] = []): void {
     this.clock += dt;
-    this.view.update(dt);
+    if (this.walker) this.walk(this.walker, dt);
+    else this.view.update(dt);
     const models = this.arrange();
 
     this.creatures.begin();
     this.loads.begin();
     for (const model of models) model.draw(dt, this.clock, this.creatures, this.loads);
-    const size = Math.max(1, WAGON_PIXELS / (WAGON_LENGTH * this.view.scale));
+    const afoot = this.walker !== null;
+    const size = afoot ? 1 : Math.max(1, WAGON_PIXELS / (WAGON_LENGTH * this.view.scale));
     this.wagons.draw(this.tripsNow(now), size, this.clock, this.creatures);
     this.creatures.end();
     this.loads.end();
     this.greetWagon(now);
+    const figures = this.walker ? [this.walker.figure, ...others] : others;
+    const tall = afoot ? 1 : Math.max(1, FIGURE_PIXELS / (HEAD_TOP * this.view.scale));
+    this.people.draw(figures, dt, this.clock, tall);
+    this.sky.draw(this.view.view.x, this.view.view.z, this.clock);
 
     this.sparks.draw(dt);
     this.moveSun();
@@ -483,9 +583,11 @@ export class WorldScene {
 
     this.labels.begin();
     this.plates = [];
-    if (this.home && this.isFull) this.drawSigns(bricks);
+    if (this.home && this.isFull && !afoot) this.drawSigns(bricks);
     this.drawThoughts(models);
-    this.drawNames();
+    if (!afoot) this.drawNames();
+    this.drawFigures(figures, tall);
+    if (this.stickAt && this.walker?.stick) this.labels.stick(this.stickAt, STICK_RADIUS, this.walker.stick.x, this.walker.stick.y);
     this.labels.drawFloats(dt);
   }
 
