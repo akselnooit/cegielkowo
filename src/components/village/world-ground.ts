@@ -2,10 +2,11 @@ import * as THREE from "three";
 import { PartBatch } from "@/components/shared/part-batch";
 import { createRandom } from "@/lib/random";
 import { PLOT_GAP, SIDE } from "@/lib/village";
+import type { Obstacle } from "@/lib/walking";
 import { MAIN_PATH, VILLAGE_EDGE, WORLD_GAP, type Cell, type Road } from "@/lib/world";
 
 const color = (hex: number) => new THREE.Color(hex);
-const MEADOW = color(0xa9c88b);
+export const MEADOW = color(0xa9c88b);
 const CLEARING = color(0xb9d398);
 const SAND = color(0xead9b4);
 const WATER = color(0x7fc0dc);
@@ -119,13 +120,28 @@ export class WorldGround {
     for (const batch of [this.flat, this.round, this.trunks, this.crowns]) batch.end();
   }
 
-  private plantCell({ column, row }: Cell, village: boolean, far: boolean): void {
-    // Every cell looks a little different, but always the same.
+  /** Which trees grow in a cell. Every cell looks a little different, but always the same. */
+  private forestIn({ column, row }: Cell, village: boolean): { kind: Forest; trees: Tree[]; turned: boolean } {
     const chance = Math.abs(column * 73 + row * 151 + column * row * 17) % 20;
     const kind: Forest = village ? "around" : chance % 5 === 0 ? "lake" : "wild";
     const patterns = this.forests[kind];
-    const trees = patterns[chance % patterns.length];
-    const turned = chance % 2 === 1;
+    return { kind, trees: patterns[chance % patterns.length], turned: chance % 2 === 1 };
+  }
+
+  /** The trunks in a cell, for somebody who walks there. */
+  trunksIn(cell: Cell, village: boolean): Obstacle[] {
+    const { trees, turned } = this.forestIn(cell, village);
+    return trees.map((tree) => {
+      const x = cell.column * WORLD_GAP + (turned ? tree.z : tree.x);
+      const z = cell.row * WORLD_GAP + (turned ? tree.x : tree.z);
+      const thick = tree.size * 0.2;
+      return { left: x - thick, right: x + thick, back: z - thick, front: z + thick, top: 0.9 };
+    });
+  }
+
+  private plantCell(cell: Cell, village: boolean, far: boolean): void {
+    const { column, row } = cell;
+    const { kind, trees, turned } = this.forestIn(cell, village);
     const [middleX, middleZ] = [column * WORLD_GAP, row * WORLD_GAP];
     if (kind === "lake") {
       const [x, z] = turned ? [LAKE.z, LAKE.x] : [LAKE.x, LAKE.z];

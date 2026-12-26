@@ -7,6 +7,7 @@ import {
   Check,
   Coins,
   Eye,
+  Footprints,
   Handshake,
   House,
   LogOut,
@@ -280,12 +281,14 @@ export function VillageCard({
   neighbour,
   onTrade,
   onVisit,
+  onEnter,
   onClose,
 }: {
   home: Home;
   neighbour: Neighbour;
   onTrade: (trade: boolean) => void;
   onVisit: () => void;
+  onEnter: () => void;
   onClose: () => void;
 }) {
   const text = pl.world;
@@ -303,9 +306,14 @@ export function VillageCard({
           <House className="w-6 h-6" />
           {buildings}
         </p>
-        <button type="button" aria-label={text.visit} onClick={onVisit} className={`${bigButton} bg-brass text-paper`}>
-          <Eye className="w-10 h-10" />
-        </button>
+        <div className="flex gap-2">
+          <button type="button" aria-label={text.visit} onClick={onVisit} className={`${bigButton} bg-brass text-paper`}>
+            <Eye className="w-10 h-10" />
+          </button>
+          <button type="button" aria-label={pl.walk.enter} onClick={onEnter} className={`${bigButton} bg-terracotta text-paper`}>
+            <Footprints className="w-10 h-10" />
+          </button>
+        </div>
         {trading ? (
           <>
             <p className="rounded-2xl bg-sage-soft py-3 text-lg text-sage">🤝 {text.trading}</p>

@@ -10,6 +10,9 @@ village and trade with the villages of others.
 - **World:** every player has one village. Zoom out far enough and the villages of all others appear around it.
 - **Trade:** two villages with a market can trade. Wagons pulled by creatures drive between them and bring
   bricks: at most 100 a day while nobody plays, faster while somebody does.
+- **On foot:** every player has a figure to dress up and can walk through the own village and those of others.
+  Whoever is there at the same time can meet: wave, jump, do jumping jacks and somersaults, and send each other
+  pictures. There is no text chat.
 - **Signing in:** with Telegram. The game keeps only the number of the account, no name and no picture.
 
 The players cannot read yet, so everything is a picture or a number. The words that are there are Polish and
@@ -41,6 +44,8 @@ npm test
   connection, and each has a number, so none counts twice.
 - **Time instead of timers.** Stores and wagons are worked out from the time that has passed. Nothing runs in the
   background, and nothing is lost when the server restarts.
+- **Meeting without a game server.** Devices listen to a stream of events (`/api/live`) and tell where their figure
+  is with small requests. Who is in the world lives only in memory.
 - **Many villages, few draw calls.** All pieces of the same shape are drawn in one call. From far away villages
   turn into a map with one or two shapes for each building.
 

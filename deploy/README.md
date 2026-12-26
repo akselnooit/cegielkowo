@@ -29,11 +29,10 @@ GitHub ── builds ──> ghcr.io/akselnooit/cegielkowo <── every two min
 
    Then turn off key expiry for this machine in the Tailscale admin console, or the game disappears after half a year.
 
-3. Create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`), add its token to `.env` and start everything:
+3. Create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and give its token to the game:
 
    ```bash
-   read -rs TOKEN && echo "TELEGRAM_BOT_TOKEN=$TOKEN" >> .env
-   docker compose up -d
+   ./set-token.sh
    ```
 
 4. Let it update itself and keep copies (`crontab -e`):

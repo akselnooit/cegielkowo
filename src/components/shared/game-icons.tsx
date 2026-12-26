@@ -40,6 +40,57 @@ export function SlingshotIcon({ className }: { className?: string }) {
   );
 }
 
+export function WaveIcon({ className }: { className?: string }) {
+  return (
+    <Drawing className={className}>
+      <circle cx="11" cy="5" r="2.3" />
+      <path d="M11 8v6.5M11 14.5 8 21M11 14.5l3 6.5M11 10.5 7 13.5M11 10.5l5.5-5" />
+      <path d="M18.5 2.5c1.4 1 2 2.6 1.6 4.3" />
+    </Drawing>
+  );
+}
+
+export function JumpIcon({ className }: { className?: string }) {
+  return (
+    <Drawing className={className}>
+      <circle cx="12" cy="4.6" r="2.3" />
+      <path d="M12 7.5v5M12 9.5 7.5 6M12 9.5 16.5 6M12 12.5l-3.5 2 1.2 3.2M12 12.5l3.5 2-1.2 3.2" />
+      <path d="M7 21.5h10" />
+    </Drawing>
+  );
+}
+
+export function JacksIcon({ className }: { className?: string }) {
+  return (
+    <Drawing className={className}>
+      <circle cx="12" cy="5" r="2.3" />
+      <path d="M12 8v5.5M12 9.8 5.5 4M12 9.8 18.5 4M12 13.5 6.5 21M12 13.5l5.5 7.5" />
+    </Drawing>
+  );
+}
+
+export function FlipIcon({ className }: { className?: string }) {
+  return (
+    <Drawing className={className}>
+      <path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1" />
+      <path d="M20.5 2.5v4h-4" />
+      <circle cx="12" cy="15.4" r="1.8" />
+      <path d="M12 13.5c-1.6-1.2-2-3.4-.4-4.6l2.6.8M11.6 8.9l3.2 3" />
+    </Drawing>
+  );
+}
+
+export function DanceIcon({ className }: { className?: string }) {
+  return (
+    <Drawing className={className}>
+      <circle cx="10.5" cy="5" r="2.3" />
+      <path d="M10.8 8l.8 6M11 10 6 8.2M11 10l4.5 2.2 1.8-2.8M11.6 14l-4 2.6.8 4.6M11.6 14l3.4 3-1 4.2" />
+      <path d="M19 7.5V2.8l2.5.8" />
+      <circle cx="17.9" cy="7.6" r="1.1" fill="currentColor" />
+    </Drawing>
+  );
+}
+
 export function BlasterIcon({ className }: { className?: string }) {
   return (
     <Drawing className={className}>

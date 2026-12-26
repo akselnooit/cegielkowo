@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { painted } from "@/components/shared/painted";
 import { TUFTS, type Pet, type PetKind } from "@/lib/pet-care";
 
 type Triple = [number, number, number];
@@ -198,10 +199,7 @@ export class PetModel {
       if (!object.visible) return;
       if (object instanceof THREE.Mesh) {
         const shape = (object.geometry as THREE.BufferGeometry).clone().applyMatrix4(object.matrixWorld);
-        const { r, g, b } = (object.material as THREE.MeshLambertMaterial).color;
-        const count = shape.getAttribute("position").count;
-        const colors = new Float32Array(Array.from({ length: count }, () => [r, g, b]).flat());
-        into.push(shape.setAttribute("color", new THREE.BufferAttribute(colors, 3)));
+        into.push(painted(shape, (object.material as THREE.MeshLambertMaterial).color));
       }
       for (const child of object.children) collect(child, child === this.tail ? shapes.tail : into);
     };

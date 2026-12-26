@@ -1,9 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BrickWall, CarFront, CloudOff, Coins, House, Map as MapIcon, PawPrint, Pencil, Users, Worm, ZoomIn, ZoomOut } from "lucide-react";
 import { luggage } from "@/components/door/luggage";
+import { LiveLink } from "@/components/people/live-link";
+import { WalkControls } from "@/components/people/walk-controls";
+import type { Stick } from "@/components/people/walker";
+import { Wardrobe } from "@/components/people/wardrobe";
+import { watchStick } from "@/components/people/watch-stick";
 import { ask } from "@/components/shared/ask";
 import { startGameLoop } from "@/components/shared/game-loop";
 import { leaveTo } from "@/components/shared/leave-to";
@@ -12,11 +15,14 @@ import { useGames, type Player } from "@/components/shared/use-games";
 import { usePresence } from "@/components/shared/use-presence";
 import { useSounds } from "@/components/shared/use-sounds";
 import { BrickworksView } from "@/components/village/brickworks-view";
+import { SkyControls } from "@/components/village/sky-controls";
 import { useWorld } from "@/components/village/use-world";
 import { watchGestures } from "@/components/village/village-gestures";
 import { BuildingCard, BuildingPicker, HomeCard, VillageCard } from "@/components/village/village-panels";
-import { WorldScene, type Touched } from "@/components/village/world-scene";
+import { STICK_RADIUS, WorldScene, type Touched } from "@/components/village/world-scene";
 import { pl } from "@/i18n/pl";
+import { randomLook, type Look } from "@/lib/avatar";
+import type { ActId } from "@/lib/avatar-moves";
 import { WORTH_COLLECTING, floorOf, freePlot, resourceOf, siteAt, type BuildingId } from "@/lib/village";
 import type { Home, Neighbour } from "@/lib/world-view";
 
@@ -25,22 +31,13 @@ type VillageOrder =
   | { action: "lay"; plot: number; bricks: number }
   | { action: "collect"; plot: number };
 
-const pill = "bg-paper-elevated/95 border border-line shadow-card inline-flex items-center justify-center";
-const roundButton = `${pill} w-14 h-14 rounded-full`;
-const gameDoor =
-  "flex-1 max-w-36 h-16 rounded-2xl bg-sage text-paper inline-flex items-center justify-center hover:opacity-90 transition-opacity";
-const GAMES = [
-  { href: "/games/pets", icon: PawPrint, title: pl.game.pets.title },
-  { href: "/games/snakes", icon: Worm, title: pl.game.snakes.title },
-  { href: "/games/creatures", icon: Users, title: pl.game.creatures.title },
-  { href: "/games/cars", icon: CarFront, title: pl.game.cars.title },
-];
-
 /** What lies open over the world. */
 type Open =
   | { what: "picker" | "card" | "brickworks"; plot: number }
   | { what: "village"; id: number }
   | { what: "home" }
+  /** `enter` is the village to walk into afterwards, or null when already on foot. */
+  | { what: "wardrobe"; enter: number | null }
   | null;
 
 /** The village of the player and the world around it: look around, build, and trade with others. */
@@ -57,6 +54,9 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   /** The village in the middle of the picture, or null on the map. */
   const [looking, setLooking] = useState<number | null>(firstHome.id);
   const [inMarket, setInMarket] = useState(0);
+  const [walking, setWalking] = useState(false);
+  const [visitors, setVisitors] = useState(0);
+  const [link] = useState(() => new LiveLink());
   const busy = useRef(false);
   const clockGap = useRef(0);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -93,6 +93,17 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   });
 
   useEffect(() => {
+    // The line is open only while somebody looks, which is kinder to the battery.
+    const follow = () => (document.visibilityState === "visible" ? link.open() : link.close());
+    follow();
+    document.addEventListener("visibilitychange", follow);
+    return () => {
+      document.removeEventListener("visibilitychange", follow);
+      link.close();
+    };
+  }, [link]);
+
+  useEffect(() => {
     const stage = stageRef.current;
     const canvas = canvasRef.current;
     const labels = labelsRef.current;
@@ -111,7 +122,10 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
       over: () => false,
       draw: (_, dt) => {
         if (live.current.asleep) return;
-        scene.draw(live.current.bricks, dt, Date.now() + clockGap.current);
+        const others = link.figures(dt);
+        scene.draw(live.current.bricks, dt, Date.now() + clockGap.current, others);
+        if (scene.walker) link.walk(scene.walker.step);
+        setVisitors(scene.visitorsAtHome(others));
         // React keeps the value when it is the same, so this costs nothing while nothing changes.
         setLooking(scene.lookedAt());
         setInMarket(scene.inMarket);
@@ -123,22 +137,25 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
     const observer = new ResizeObserver(resize);
     observer.observe(stage);
     resize();
+    const stopStick = watchStick(stage, scene, STICK_RADIUS);
+    // From above the fingers move the world, on foot they move the figure.
     const stopWatching = watchGestures(stage, {
       tap: (x, y) => {
-        const touched = scene.touchedAt(x, y);
+        const touched = scene.walker ? null : scene.touchedAt(x, y);
         if (touched) live.current.touch?.(touched);
       },
-      pan: (from, to) => scene.view.pan(from, to),
-      zoom: (factor, x, y) => scene.view.zoomAt(factor, x, y),
+      pan: (from, to) => scene.walker || scene.view.pan(from, to),
+      zoom: (factor, x, y) => scene.walker || scene.view.zoomAt(factor, x, y),
     });
     return () => {
       stop();
       stopWatching();
+      stopStick();
       observer.disconnect();
       sceneRef.current = null;
       scene.dispose();
     };
-  }, []);
+  }, [link]);
   useEffect(() => {
     sceneRef.current?.show(home, neighbours);
   }, [home, neighbours]);
@@ -217,11 +234,65 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
     sceneRef.current?.openMap();
   }
 
+  /** Goes down into a village. Whoever has no figure yet dresses one first. */
+  function enter(id: number, look: Look | null = home.look) {
+    sounds.unlock();
+    if (!look) {
+      setOpen({ what: "wardrobe", enter: id });
+      return;
+    }
+    setOpen(null);
+    sceneRef.current?.startWalk(id, home.name, look);
+    setWalking(true);
+  }
+
+  async function dress(look: Look, id: number | null) {
+    setOpen(null);
+    const answer = await ask("/api/village", { action: "dress", look });
+    if (answer.ok) receive(answer.data.home as Home);
+    else sounds.play([{ type: "caught" }]);
+    // The others learn about the new clothes when the line opens again.
+    link.close();
+    link.open();
+    const walker = sceneRef.current?.walker;
+    if (walker) walker.look = look;
+    if (id !== null) enter(id, look);
+  }
+
+  function rise() {
+    link.leave();
+    sceneRef.current?.endWalk();
+    setWalking(false);
+  }
+
+  const push = useCallback((stick: Stick | null) => {
+    const walker = sceneRef.current?.walker;
+    if (walker) walker.stick = stick;
+  }, []);
+  const act = useCallback(
+    (id: ActId) => {
+      sceneRef.current?.walker?.start(id);
+      link.act(id);
+      sounds.unlock();
+      sounds.play([{ type: id === "wave" || id === "dance" ? "cuddle" : "hop" }]);
+    },
+    [link, sounds]
+  );
+  const emote = useCallback(
+    (index: number) => {
+      sceneRef.current?.walker?.show(index);
+      link.emote(index);
+      sounds.play([{ type: "collected" }]);
+    },
+    [link, sounds]
+  );
+
   const site = open && "plot" in open ? siteAt(home.village, open.plot) : null;
   const neighbour = open?.what === "village" ? neighbours.find(({ id }) => id === open.id) : undefined;
   const free = freePlot(home.village);
   const atHome = looking === home.id;
   const visited = neighbours.find(({ id }) => id === looking);
+  const place = atHome ? home.name : (visited?.name ?? null);
 
   return (
     <div className="fixed inset-0 z-50 bg-paper text-ink">
@@ -233,107 +304,57 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
         )}
       </div>
 
-      {/* The same by keyboard and screen reader, which cannot touch the picture. */}
-      <ul className="sr-only">
-        {home.village.map(({ plot, building }) => (
-          <li key={plot}>
-            <button type="button" onClick={() => void touchPlot(plot)}>
-              {text.buildings[building]}
-            </button>
-          </li>
-        ))}
-        {free !== null && (
-          <li>
-            <button type="button" onClick={() => void touchPlot(free)}>
-              {text.choose}
-            </button>
-          </li>
-        )}
-        {neighbours.map(({ id, name }) => (
-          <li key={id}>
-            <button type="button" onClick={() => touchVillage(id)}>
-              {`${text.title}: ${name}`}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {walking && (
+        <WalkControls
+          place={place}
+          onStick={push}
+          onAct={act}
+          onEmote={emote}
+          onDress={() => setOpen({ what: "wardrobe", enter: null })}
+          onLeave={rise}
+        />
+      )}
 
-      <header className="absolute inset-x-0 top-0 z-10 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] flex flex-wrap items-start justify-between gap-2 pointer-events-none">
-        <span className={`${pill} h-12 px-4 rounded-full gap-3 text-2xl font-semibold tabular-nums`}>
-          <span className="inline-flex items-center gap-2" aria-label={`${pl.game.bricks}: ${wallet.bricks}`}>
-            <BrickWall className="w-7 h-7 text-terracotta" />
-            {wallet.bricks}
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-lg" aria-label={`${pl.game.gold}: ${wallet.gold}`}>
-            <Coins className="w-5 h-5 text-brass" />
-            {wallet.gold}
-          </span>
-        </span>
-        {!online && (
-          <span
-            role="status"
-            aria-label={text.offline}
-            className="w-12 h-12 rounded-full bg-terracotta text-paper inline-flex items-center justify-center"
-          >
-            <CloudOff className="w-7 h-7" />
-          </span>
-        )}
-        {atHome && (
-          <button
-            type="button"
-            aria-label={`${pl.world.rename}: ${home.name}`}
-            onClick={() => setOpen({ what: "home" })}
-            className={`${pill} pointer-events-auto h-12 max-w-[60%] px-4 rounded-full gap-2 text-lg font-semibold`}
-          >
-            <span className="truncate">{home.name}</span>
-            <Pencil className="w-5 h-5 shrink-0 text-ink-subtle" />
-          </button>
-        )}
-        {visited && (
-          <button
-            type="button"
-            onClick={() => setOpen({ what: "village", id: visited.id })}
-            className={`${pill} pointer-events-auto h-12 max-w-[60%] px-4 rounded-full text-lg font-semibold`}
-          >
-            <span className="truncate">{visited.name}</span>
-          </button>
-        )}
-      </header>
-
-      <div className="absolute right-3 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+5.5rem)] z-10 flex flex-col gap-2">
-        <button
-          type="button"
-          aria-label={atHome ? pl.world.map : pl.world.home}
-          onClick={() => (atHome ? openMap() : sceneRef.current?.goHome())}
-          className={`${roundButton} ${atHome ? "" : "bg-terracotta text-paper"}`}
-        >
-          {atHome ? <MapIcon className="w-8 h-8" /> : <House className="w-8 h-8" />}
-        </button>
-        <button
-          type="button"
-          aria-label={text.zoomIn}
-          onClick={() => sceneRef.current?.view.glide(0.6)}
-          className={roundButton}
-        >
-          <ZoomIn className="w-8 h-8" />
-        </button>
-        <button
-          type="button"
-          aria-label={text.zoomOut}
-          onClick={() => sceneRef.current?.view.glide(1 / 0.6)}
-          className={roundButton}
-        >
-          <ZoomOut className="w-8 h-8" />
-        </button>
-      </div>
-
-      <nav className="absolute inset-x-0 bottom-0 z-10 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center gap-3 pointer-events-none">
-        {GAMES.map(({ href, icon: Picture, title }) => (
-          <Link key={href} href={href} aria-label={title} className={`${gameDoor} pointer-events-auto`}>
-            <Picture className="w-10 h-10" />
-          </Link>
-        ))}
-      </nav>
+      {!walking && (
+        <>
+          {/* The same by keyboard and screen reader, which cannot touch the picture. */}
+          <ul className="sr-only">
+            {home.village.map(({ plot, building }) => (
+              <li key={plot}>
+                <button type="button" onClick={() => void touchPlot(plot)}>
+                  {text.buildings[building]}
+                </button>
+              </li>
+            ))}
+            {free !== null && (
+              <li>
+                <button type="button" onClick={() => void touchPlot(free)}>
+                  {text.choose}
+                </button>
+              </li>
+            )}
+            {neighbours.map(({ id, name }) => (
+              <li key={id}>
+                <button type="button" onClick={() => touchVillage(id)}>
+                  {`${text.title}: ${name}`}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <SkyControls
+            wallet={wallet}
+            online={online}
+            place={place}
+            atHome={atHome}
+            visitors={visitors}
+            onPlace={() => setOpen(visited ? { what: "village", id: visited.id } : { what: "home" })}
+            onMap={openMap}
+            onHome={() => sceneRef.current?.goHome()}
+            onEnter={() => enter(visitors > 0 ? home.id : (looking ?? home.id))}
+            onZoom={(factor) => sceneRef.current?.view.glide(factor)}
+          />
+        </>
+      )}
 
       {open?.what === "picker" && (
         <BuildingPicker
@@ -378,6 +399,14 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
             setOpen(null);
             sceneRef.current?.visit(neighbour.id);
           }}
+          onEnter={() => enter(neighbour.id)}
+        />
+      )}
+      {open?.what === "wardrobe" && (
+        <Wardrobe
+          look={home.look ?? randomLook(home.id)}
+          onClose={() => setOpen(null)}
+          onDone={(look) => void dress(look, open.enter)}
         />
       )}
       {open?.what === "home" && (

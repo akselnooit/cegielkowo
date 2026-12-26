@@ -1,5 +1,6 @@
 /** What a device knows about the world. The server sends it and the device draws it. */
 
+import type { Look } from "@/lib/avatar";
 import type { TradeBook } from "@/lib/trade";
 import type { Village } from "@/lib/village";
 import type { Wallet } from "@/lib/wallet";
@@ -14,6 +15,8 @@ export interface Home {
   /** Numbers of the villages it trades with. */
   partners: number[];
   wallet: Wallet;
+  /** How the figure of the player looks, or null when it has never been dressed. */
+  look: Look | null;
   /** The clock of the server when this was read, in milliseconds. */
   now: number;
 }

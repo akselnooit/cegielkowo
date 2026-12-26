@@ -8,6 +8,13 @@
       "when": 1798277884298,
       "tag": "0000_first",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798279572160,
+      "tag": "0001_look",
+      "breakpoints": true
     }
   ]
 }

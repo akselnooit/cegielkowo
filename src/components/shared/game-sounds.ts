@@ -39,6 +39,7 @@ const SOUNDS = {
   blow: { tones: [{ from: 150, to: 170, length: 0.2, volume: 0.05, type: "triangle" }], gap: 0.13 },
   snip: { tones: TUNE([1500, 1100], 0.05, 0.06), gap: 0 },
   cuddle: { tones: [{ from: 520, to: 700, length: 0.14, volume: 0.05 }], gap: 0.3 },
+  hop: { tones: [{ from: 280, to: 720, length: 0.18, volume: 0.09, type: "triangle" }], gap: 0 },
   cared: { tones: TUNE([523, 659, 784, 1047, 1319], 0.1, 0.11), gap: 0 },
   won: { tones: TUNE([523, 659, 784, 1047, 784, 1047], 0.13, 0.12), gap: 0 },
   lost: { tones: TUNE([440, 392, 330], 0.2, 0.09), gap: 0 },
