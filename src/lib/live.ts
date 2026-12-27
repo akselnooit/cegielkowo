@@ -38,8 +38,8 @@ export interface Present {
   village: number;
   name: string;
   look: Look;
-  /** On foot in the world, looking at it from above, down in the cave, or in a game. */
-  doing: "walking" | "looking" | "cave" | TogetherGame;
+  /** On foot in the world, looking at it from above, down in the cave, on the ski jump, or in a game. */
+  doing: "walking" | "looking" | "cave" | "malinka" | TogetherGame;
   /** The number of the figure for those on foot. */
   who: number | null;
   /** As for `Person`. */

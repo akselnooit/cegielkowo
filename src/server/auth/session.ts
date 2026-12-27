@@ -54,16 +54,22 @@ export async function endSession(): Promise<void> {
   await db.delete(schema.sessions).where(eq(schema.sessions.keyHash, hashOf(key)));
 }
 
-/** The number of the player this device belongs to, or null. */
-export async function currentPlayer(): Promise<number | null> {
+/** This device and the player it belongs to, or null. One player can be signed in on several devices. */
+export async function currentDevice(): Promise<{ playerId: number; device: string } | null> {
   const key = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!key) return null;
+  const device = hashOf(key);
   const db = await getDb();
   const [session] = await db
     .select({ playerId: schema.sessions.playerId })
     .from(schema.sessions)
-    .where(eq(schema.sessions.keyHash, hashOf(key)));
-  return session?.playerId ?? null;
+    .where(eq(schema.sessions.keyHash, device));
+  return session ? { playerId: session.playerId, device } : null;
+}
+
+/** The number of the player this device belongs to, or null. */
+export async function currentPlayer(): Promise<number | null> {
+  return (await currentDevice())?.playerId ?? null;
 }
 
 /** For pages: whoever is not signed in goes to the door. */

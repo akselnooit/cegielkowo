@@ -17,7 +17,7 @@ import {
 } from "@/lib/skins";
 import { roundReward } from "@/lib/wallet";
 
-const KINDS: SkinKind[] = ["snake", "car", "squad", "hat"];
+const KINDS: SkinKind[] = ["snake", "car", "squad", "launcher", "hat"];
 const purse = (gold: number) => ({ gold, bricks: 5 });
 /** Won rounds of a level that pay for something. */
 const rounds = (gold: number, level: number) => gold / roundReward(level, true, 1).gold;
@@ -38,7 +38,7 @@ describe("looks for gold", () => {
   });
 
   it("begin with one of every kind that belongs to everybody", () => {
-    for (const kind of ["snake", "car", "squad"] as const) {
+    for (const kind of ["snake", "car", "squad", "launcher"] as const) {
       expect(skinPrice(skinsOf(kind)[0])).toBe(0);
       expect(FIRST_CLOSET.worn[kind]).toBe(skinsOf(kind)[0]);
     }
