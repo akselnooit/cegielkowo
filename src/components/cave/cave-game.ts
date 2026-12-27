@@ -212,10 +212,14 @@ export class CaveGame {
     return { spot: { x: on("x"), y: on("y"), z: on("z") }, digs: false };
   }
 
-  /** A short touch: digs or builds there, and walks closer first when it is too far away. */
+  /** A short touch digs or builds there. */
   tap(at: Point): void {
     const aim = this.aimAt(at);
-    if (!aim) return;
+    if (aim) this.reachFor(aim);
+  }
+
+  /** Digs or builds, and walks closer first when it is too far away. */
+  private reachFor(aim: Aim): void {
     const { spot } = aim;
     if (farFrom(this.digger, spot) <= REACH) {
       this.use(aim);
@@ -227,20 +231,26 @@ export class CaveGame {
       return;
     }
     const near = Math.sqrt(REACH * REACH - above * above) - 0.9;
-    this.digger.goTo({ x: spot.x + 0.5, z: spot.z + 0.5 }, near, () => this.use(aim));
+    this.digger.goTo({ x: spot.x + 0.5, z: spot.z + 0.5 }, near, () => {
+      // Something else may be in the hand by now.
+      if (aim.digs === (this.hand === null)) this.use(aim);
+    });
   }
 
   /** A finger that stays goes on with what it does, wherever it moves. */
   work(at: Point, isFirst: boolean): void {
-    const now = performance.now();
     if (isFirst) this.rest();
-    if (!isFirst && now - this.lastEdit < (this.hand === null ? PACE.dig : PACE.build)) return;
+    else if (this.digger.isOnItsWay || performance.now() - this.lastEdit < (this.hand === null ? PACE.dig : PACE.build)) return;
     const first = this.hand === null || !this.layer ? this.aimAt(at) : null;
     const aim = first ?? this.aimInLayer(at);
-    if (!aim || farFrom(this.digger, aim.spot) > REACH) return;
+    if (!aim) return;
     if (first && !first.digs) this.layer = { axis: first.axis, at: first.spot[first.axis] };
-    if (this.layer && !this.canStand(aim.spot)) return;
-    this.use(aim, isFirst);
+    if (isFirst) {
+      // Small children press for long, so this begins like a short touch.
+      this.reachFor(aim);
+    } else if (farFrom(this.digger, aim.spot) <= REACH) {
+      this.use(aim, false);
+    }
   }
 
   /** The finger is gone, and the next one begins a layer of its own. */

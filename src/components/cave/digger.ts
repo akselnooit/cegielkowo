@@ -77,9 +77,14 @@ export class Digger extends Walker {
     goal.stick.y = Math.cos(aside);
   }
 
+  /** Whether the figure still walks to a place by itself. */
+  get isOnItsWay(): boolean {
+    return this.goal !== null;
+  }
+
   /** Whether the player walks, and not the figure by itself. */
   get isPushed(): boolean {
-    return this.goal === null && this.stick !== null;
+    return !this.isOnItsWay && this.stick !== null;
   }
 
   /** One small step in time, and what happened in it. */
