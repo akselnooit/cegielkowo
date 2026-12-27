@@ -51,7 +51,7 @@ const SOUNDS = {
   hatched: { tones: [{ from: 300, to: 150, length: 0.3, volume: 0.1, type: "triangle" }], gap: 0 },
   bossCame: { tones: TUNE([196, 185, 196, 247], 0.18, 0.12), gap: 0 },
   bitten: { tones: TUNE([330, 494, 659], 0.07, 0.12), gap: 0 },
-  stretched: { tones: [{ from: 110, to: 330, length: 0.9, volume: 0.07, type: "triangle" }], gap: 0 },
+  stretched: { tones: [{ from: 110, to: 330, length: 1.2, volume: 0.07, type: "triangle" }], gap: 0 },
   launched: {
     tones: [
       { from: 190, to: 90, length: 0.12, volume: 0.13, type: "triangle" },
@@ -60,6 +60,8 @@ const SOUNDS = {
     gap: 0,
   },
   rumbled: { tones: [{ from: 120, to: 80, length: 0.06, volume: 0.06, type: "sawtooth" }], gap: 0.09 },
+  flew: { tones: [{ from: 420, to: 1250, length: 0.5, volume: 0.07 }], gap: 0 },
+  landed: { tones: [{ from: 170, to: 60, length: 0.16, volume: 0.14, type: "triangle" }], gap: 0 },
   leftRoad: { tones: [{ from: 480, to: 120, length: 0.5, volume: 0.09, type: "triangle" }], gap: 0 },
   sword: { tones: [{ from: 1400, to: 420, length: 0.14, volume: 0.06, type: "triangle" }], gap: 0.1 },
   spin: { tones: [{ from: 420, to: 1100, length: 0.4, volume: 0.07, type: "triangle" }], gap: 0 },

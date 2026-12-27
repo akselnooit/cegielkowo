@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { BossCast } from "@/components/creatures/boss-figure";
 import type { CreatureBatch } from "@/components/shared/creature-figure";
 import type { FigureBatch, PartBatch } from "@/components/shared/part-batch";
 import type { Fellow } from "@/components/shared/together-link";
@@ -24,7 +25,8 @@ export interface LaneTools {
   stars: PartBatch;
   tiles: PartBatch;
   laneWidth: number;
-  creatureScale: Record<CreatureSize, number>;
+  creatureScale: Record<Exclude<CreatureSize, "boss">, number>;
+  bosses: BossCast;
   uniform: (skin: SquadSkin, index: number) => THREE.Color[];
   gold: THREE.Color[];
   hueOf: (id: number) => THREE.Color;
@@ -88,13 +90,13 @@ export class SideLanes {
       this.echoes.set(friend.who, echo);
       const game = echo.follow(friend.sight, (now - friend.heardAt) / 1000);
       const side = i === 0 ? -1 : 1;
-      this.drawGame(game, side, friend.worn.squad, clock);
+      this.drawGame(game, side, `friend ${i}`, friend.worn.squad, clock);
       return [{ friend, x: this.laneX(side, game.x), z: LINE_Z, squad: friend.sight.squad }];
     });
   }
 
-  private drawGame(game: GameState, side: number, skin: SquadSkin, clock: number): void {
-    const { soldiers, creatures, stars, tiles, creatureScale, uniform, gold, hueOf, spell, star, tile } = this.tools;
+  private drawGame(game: GameState, side: number, who: string, skin: SquadSkin, clock: number): void {
+    const { soldiers, creatures, stars, tiles, bosses, creatureScale, uniform, gold, hueOf, spell, star, tile } = this.tools;
     const at = (lane: number, z: number) => ({ x: this.laneX(side, lane), z: LINE_Z - z * SCALE });
     const { x: squadX } = at(game.x, 0);
     const shown = Math.min(MOST_SOLDIERS, game.squad);
@@ -115,7 +117,9 @@ export class SideLanes {
     }
     for (const entity of game.entities) {
       const { x, z } = at(entity.lane, entity.z);
-      if (entity.kind === "creature" && entity.hp > 0) {
+      if (entity.size === "boss" && entity.hp > 0) {
+        bosses.add(who, game.level, { x, z, scale: SCALE, turn: 0, clock, freed: 1 - entity.hp / entity.maxHp });
+      } else if (entity.kind === "creature" && entity.size !== "boss" && entity.hp > 0) {
         const scale = creatureScale[entity.size] * SCALE;
         const stride = clock * 11 + entity.id;
         const body = this.mixed.copy(spell).lerp(hueOf(entity.id), 0.75 * (1 - entity.hp / entity.maxHp));

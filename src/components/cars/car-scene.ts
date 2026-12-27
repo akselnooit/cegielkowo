@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { BuildingField } from "@/components/village/building-parts";
 import { CAR_BACK, CarModel, SlingModel, createFinishGate, createRecordGate } from "@/components/cars/car-model";
+import { GroundStrip, PIECE, groundHeight, groundPitch } from "@/components/cars/car-ground";
 import { createScenery, type Scenery } from "@/components/cars/car-scenery";
 import { FriendCars, type FriendCar } from "@/components/cars/friend-cars";
 import { CREATURE_COLORS, CreatureBatch } from "@/components/shared/creature-figure";
@@ -24,10 +25,11 @@ const AHEAD = 165;
 const BEHIND = 14;
 /** One thing stands on each side of the road in every slot. */
 const SLOT = 11;
-const CURB_PIECE = 4;
 const SIGN_EVERY = 50;
+/** Half the depth of what stands behind the small things along the road. */
+const HOUSE_HALF = 3.6;
 /** How far back the fully stretched slingshot pulls the car. */
-const PULL_BACK = 3.4;
+const PULL_BACK = 7;
 const FAR_AWAY = 175;
 const FRIEND_PILL = "rgba(59, 111, 176, 0.95)";
 
@@ -46,7 +48,7 @@ export class CarScene {
   private readonly sparks: Sparks;
   private readonly creatures: CreatureBatch;
   private readonly things: BuildingField;
-  private readonly strips: PartBatch;
+  private readonly stripes: PartBatch;
   private readonly notes: PartBatch;
   private readonly noteMiddles: PartBatch;
   private readonly scenery: Scenery;
@@ -56,8 +58,7 @@ export class CarScene {
   private readonly recordGate = createRecordGate();
   private readonly friends = new FriendCars();
   private drawnAt = 0;
-  private readonly ground: THREE.Mesh;
-  private readonly road: THREE.Mesh;
+  private readonly strips: GroundStrip[];
   private readonly sunDisc = new THREE.Group();
   private readonly light = new THREE.DirectionalLight(hue(0xfff1d6), 2.3);
   private readonly disposables: { dispose(): void }[] = [];
@@ -68,6 +69,11 @@ export class CarScene {
   /** What is left of the pull, in metres behind the starting line. */
   private back = 0;
   private viewX = 0;
+  private viewY = 0;
+  /** How far the nose of the car points up. */
+  private pitch = 0;
+  /** What is left of the bounce after a jump, from 1 to 0. */
+  private bounce = 0;
   /** The camera steps back with the pulled car and catches up smoothly after the shot. */
   private viewBack = 0;
   private distance = 12;
@@ -98,24 +104,17 @@ export class CarScene {
     this.keep(this.light);
     this.scene.add(this.light, this.light.target);
 
-    const flat = (width: number, length: number, hex: number, y: number) => {
-      const mesh = new THREE.Mesh(
-        this.keep(new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2)),
-        this.keep(new THREE.MeshLambertMaterial({ color: hue(hex) }))
-      );
-      mesh.position.y = y;
-      mesh.receiveShadow = true;
-      this.scene.add(mesh);
-      return mesh;
-    };
-    this.ground = flat(500, 500, this.scenery.ground, -0.06);
-    this.road = flat(ROAD_HALF * 2, AHEAD + 60, this.scenery.road, 0);
+    this.strips = [
+      new GroundStrip(500, 40, AHEAD + 10, -0.06, hue(this.scenery.ground)),
+      new GroundStrip(ROAD_HALF * 2, 40, AHEAD + 10, 0, hue(this.scenery.road)),
+    ];
+    for (const strip of this.strips) this.scene.add(this.keep(strip).mesh);
     this.addSun();
 
     this.things = this.keep(new BuildingField(this.scene, 1500));
     this.creatures = this.keep(new CreatureBatch(this.scene, 30));
-    this.sparks = this.keep(new Sparks(this.scene));
-    this.strips = this.batch(new THREE.BoxGeometry(1, 0.06, 1), 160, false);
+    this.sparks = this.keep(new Sparks(this.scene, (z) => groundHeight(-z)));
+    this.stripes = this.batch(new THREE.BoxGeometry(1, 0.06, 1), 160, false);
     this.notes = this.batch(new THREE.BoxGeometry(1.15, 0.66, 0.08), 90);
     this.noteMiddles = this.batch(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 14).rotateX(Math.PI / 2), 90, false);
     this.car = new CarModel(ride.upgrades.car, skin);
@@ -165,52 +164,64 @@ export class CarScene {
     this.distance = Math.max(13.5, (ROAD_HALF * 1.3) / halfWidth);
   }
 
-  private aim({ distance, x, speed }: CarRide, dt: number): void {
+  private aim({ distance, x, speed, air }: CarRide, dt: number): void {
     // Following the car only half the way keeps the edges of the road where the finger expects them.
     this.viewX += (x * 0.5 - this.viewX) * Math.min(1, dt * 8);
     this.viewBack += (this.back - this.viewBack) * Math.min(1, dt * 7);
+    // It comes down a little after the car, so that a slope is felt, and rises only half as high as a jump.
+    const road = groundHeight(distance);
+    this.viewY += (road + air * 0.5 - this.viewY) * Math.min(1, dt * 6);
     const z = this.viewBack - distance;
     const upright = this.camera.aspect < 1;
     const eye = this.distance * (upright ? 0.5 : 0.42);
     const target = z - (upright ? 13 : 11);
     this.camera.fov = this.fov * (1 + Math.min(0.2, speed / 350));
-    this.camera.position.set(this.viewX, eye, z + this.distance * 0.86);
-    this.camera.lookAt(this.viewX * 0.8, 0.6, target);
+    const behind = z + this.distance * 0.86;
+    const eyeY = Math.max(this.viewY + eye, groundHeight(-behind) + 2.5);
+    const targetY = this.viewY + 0.6 + (groundHeight(-target) - road) * 0.6;
+    this.camera.position.set(this.viewX, eyeY, behind);
+    this.camera.lookAt(this.viewX * 0.8, targetY, target);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
 
-    const down = Math.atan2(eye - 0.6, this.camera.position.z - target);
+    const down = Math.atan2(eyeY - targetY, this.camera.position.z - target);
     const top = THREE.MathUtils.degToRad(this.fov / 2) - down;
     this.sunDisc.position.set(
       this.viewX + (upright ? -16 : -30),
-      eye + Math.tan(Math.max(0.06, top * 0.55)) * FAR_AWAY,
+      eyeY + Math.tan(Math.max(0.06, top * 0.55)) * FAR_AWAY,
       z - FAR_AWAY
     );
-    this.light.position.set(x - 14, 34, z + 2);
-    this.light.target.position.set(x, 0, z - 14);
-    this.ground.position.z = z - 100;
-    this.road.position.z = z - AHEAD / 2;
+    this.light.position.set(x - 14, road + 34, z + 2);
+    this.light.target.position.set(x, road, z - 14);
+    for (const strip of this.strips) strip.lay(distance);
   }
 
   /** The place across the road, at the car, under a point of the screen given in pixels from the left. */
   roadAtScreen(ride: CarRide, x: number): number {
     const z = -ride.distance;
-    const left = this.labels.project(-1, 0, z).x;
-    const right = this.labels.project(1, 0, z).x;
+    const y = groundHeight(ride.distance);
+    const left = this.labels.project(-1, y, z).x;
+    const right = this.labels.project(1, y, z).x;
     return ((x - left) / (right - left)) * 2 - 1;
   }
 
   private react(ride: CarRide, events: readonly CarEvent[]): void {
     const z = -ride.distance;
+    const y = groundHeight(ride.distance);
     for (const event of events) {
       if (event.type === "launched") {
         this.sparks.burst(0, 0.4, PULL_BACK * ride.pull + CAR_BACK, WHITE, 40, 5);
       } else if (event.type === "collected") {
-        this.sparks.burst(event.note.x, 0.9, z - 1, NOTE, 7, 3);
+        this.sparks.burst(event.note.x, y + ride.air + 0.9, z - 1, NOTE, 7, 3);
       } else if (event.type === "rumbled") {
-        this.sparks.burst(ride.x + Math.sign(ride.x) * 0.8, 0.2, z, CURB_COLORS[0], 1, 2);
+        this.sparks.burst(ride.x + Math.sign(ride.x) * 0.8, y + 0.2, z, CURB_COLORS[0], 1, 2);
       } else if (event.type === "leftRoad") {
-        this.sparks.burst(ride.x, 0.4, z, color(this.scenery.ground).multiplyScalar(0.8), 50, 5);
+        this.sparks.burst(ride.x, y + 0.4, z, color(this.scenery.ground).multiplyScalar(0.8), 50, 5);
+      } else if (event.type === "flew") {
+        for (const side of [-0.7, 0.7]) this.sparks.burst(ride.x + side, y + ride.air + 0.3, z + 1, GOLD, 8, 2.5);
+      } else if (event.type === "landed") {
+        this.bounce = 1;
+        this.sparks.burst(ride.x, y + 0.2, z, WHITE, 22, 4.5);
       } else if (event.type === "record") {
         this.celebrate(z - 6, 22);
       } else if (event.type === "finished") {
@@ -222,13 +233,14 @@ export class CarScene {
   private celebrate(z: number, count: number): void {
     CONFETTI.forEach((hue, i) => {
       const side = (i / (CONFETTI.length - 1)) * 2 - 1;
-      this.sparks.burst(side * ROAD_HALF, 3.4, z, hue, count, 4);
+      this.sparks.burst(side * ROAD_HALF, groundHeight(-z) + 3.4, z, hue, count, 4);
     });
   }
 
-  private show(thing: THREE.Object3D, x: number, z: number, turn = 0): void {
-    thing.position.set(x, 0, z);
-    thing.rotation.y = turn;
+  /** Puts a thing on the ground, tipped as the ground is, or upright when it has to stand straight. */
+  private show(thing: THREE.Object3D, x: number, z: number, turn = 0, pitch = groundPitch(-z)): void {
+    thing.position.set(x, groundHeight(-z), z);
+    thing.rotation.set(pitch, turn, 0);
     this.draw3D(thing);
   }
 
@@ -246,24 +258,33 @@ export class CarScene {
         const turn = (-side * Math.PI) / 2;
         const z = -(slot + 0.5) * SLOT;
         const big = pickFor(slot, side, 1);
-        this.show(far[big % far.length], side * (ROAD_HALF + 10.5 + (big % 4)), z, turn);
+        this.showHouse(far[big % far.length], side * (ROAD_HALF + 10.5 + (big % 4)), z, turn);
         const small = pickFor(slot, side, 0);
         if (small % 4 === 0) this.cheer(small, side, z);
         else this.show(near[small % near.length], side * (ROAD_HALF + 2.4), z + SLOT / 2, turn);
       }
     }
-    this.show(horizon, 0, -at - FAR_AWAY + 15);
+    this.show(horizon, 0, -at - FAR_AWAY + 15, 0, 0);
+  }
+
+  /** A big thing stands upright, and deep enough in a slope that no corner hangs in the air. */
+  private showHouse(thing: THREE.Object3D, x: number, z: number, turn: number): void {
+    const y = Math.min(groundHeight(-z - HOUSE_HALF), groundHeight(-z + HOUSE_HALF));
+    thing.position.set(x, y, z);
+    thing.rotation.set(0, turn, 0);
+    this.draw3D(thing);
   }
 
   /** Two creatures that jump and watch the car go by. */
   private cheer(pick: number, side: number, z: number): void {
     for (const i of [0, 1]) {
+      const at = z + i * 1.5;
       const phase = this.clock * 6 + pick + i * 1.7;
       this.creatures.add(
         {
           x: side * (ROAD_HALF + 2 + i * 0.4),
-          y: Math.abs(Math.sin(phase)) * 0.5,
-          z: z + i * 1.5,
+          y: groundHeight(-at) + Math.abs(Math.sin(phase)) * 0.5,
+          z: at,
           scale: 0.85,
           turn: -side * 0.8,
           stride: phase,
@@ -274,17 +295,18 @@ export class CarScene {
   }
 
   private strip(x: number, z: number, width: number, length: number, hue: THREE.Color): void {
-    this.matrix.compose(this.place.set(x, 0.01, z), this.turn.identity(), this.size.set(width, 1, length));
-    this.strips.add(this.matrix, hue);
+    this.turn.setFromEuler(this.euler.set(groundPitch(-z), 0, 0));
+    this.matrix.compose(this.place.set(x, groundHeight(-z) + 0.01, z), this.turn, this.size.set(width, 1, length));
+    this.stripes.add(this.matrix, hue);
   }
 
   private drawRoad(at: number): void {
-    const first = Math.floor((at - BEHIND) / CURB_PIECE);
-    const last = Math.floor((at + AHEAD) / CURB_PIECE);
+    const first = Math.floor((at - BEHIND) / PIECE);
+    const last = Math.floor((at + AHEAD) / PIECE);
     for (let piece = first; piece <= last; piece++) {
-      const z = -(piece + 0.5) * CURB_PIECE;
+      const z = -(piece + 0.5) * PIECE;
       const hue = CURB_COLORS[Math.abs(piece) % 2];
-      for (const side of [-1, 1]) this.strip(side * (ROAD_HALF - CURB / 2), z, CURB, CURB_PIECE, hue);
+      for (const side of [-1, 1]) this.strip(side * (ROAD_HALF - CURB / 2), z, CURB, PIECE, hue);
       if (piece % 3 === 0) this.strip(0, z, 0.2, 3, WHITE);
     }
     for (const metres of this.signs(at)) this.strip(0, -metres, (ROAD_HALF - CURB) * 2, 0.4, WHITE);
@@ -299,7 +321,7 @@ export class CarScene {
   private drawNotes(ride: CarRide): void {
     for (const note of ride.notes) {
       this.euler.set(-0.25, Math.sin(this.clock * 3 + note.id) * 0.5, 0);
-      this.place.set(note.x, 0.85 + Math.sin(this.clock * 4 + note.id) * 0.08, -note.at);
+      this.place.set(note.x, groundHeight(note.at) + 0.85 + Math.sin(this.clock * 4 + note.id) * 0.08, -note.at);
       this.matrix.compose(this.place, this.turn.setFromEuler(this.euler), this.size.setScalar(1));
       this.notes.add(this.matrix, NOTE);
       this.noteMiddles.add(this.matrix, NOTE_MIDDLE);
@@ -320,31 +342,46 @@ export class CarScene {
     };
   }
 
-  private drawCar(ride: CarRide, dt: number): { x: number; z: number } {
+  private drawCar(ride: CarRide, dt: number): { x: number; y: number; z: number } {
     this.back = ride.status === "waiting" ? ride.pull * PULL_BACK : Math.max(0, this.back - dt * 45);
     const stray = this.strayed(ride);
     const x = ride.x + stray.x;
     const z = -ride.distance + this.back + stray.z;
     const shaking = ride.status === "rolling" && isOnCurb(ride.x) ? Math.sin(this.clock * 70) * 0.05 : 0;
-    const y = stray.y + Math.abs(shaking);
+    this.bounce = Math.max(0, this.bounce - dt * 2.6);
+    const dip = Math.sin(this.bounce * Math.PI * 2) * this.bounce * 0.16;
+    // A car that left the road in the middle of a jump still has to come down.
+    const air = ride.air * Math.max(0, 1 - this.resting * 2.5);
+    const y = groundHeight(-z) + air + stray.y + Math.abs(shaking) + dip;
+    const nose = air > 0.05 ? Math.atan2(ride.rise, Math.max(8, ride.speed)) * 0.7 : groundPitch(-z);
+    this.pitch += (nose - this.pitch) * Math.min(1, dt * 9);
     const heading = -ride.slide * 0.05 + stray.spin;
     const { group } = this.car;
     group.position.set(x, y, z);
-    group.rotation.set(0, heading, ride.slide * 0.018 + shaking);
+    group.rotation.set(this.pitch, heading, ride.slide * 0.018 + shaking);
     this.car.roll(ride.distance - this.back);
     this.draw3D(group);
     const happy = isRideOver(ride) ? Math.abs(Math.sin(this.clock * 8)) * 0.25 : 0;
     this.creatures.add(
-      { x, y: y + 0.5 + happy, z: z + 0.25, scale: 0.72, turn: Math.PI + heading, stride: 0 },
+      { x, ...this.seat(y, z, this.pitch, happy), scale: 0.72, turn: Math.PI + heading, stride: 0 },
       CREATURE_COLORS[0]
     );
 
     if (this.car.fiery && ride.status === "rolling" && ride.speed > 8 && dt > 0) {
       for (const side of [-0.42, 0.42]) {
-        this.sparks.burst(x + side, 0.5, z + CAR_BACK + 0.3, FIRE[side > 0 ? 0 : 1], 1, 1.4);
+        this.sparks.burst(x + side, y + 0.5, z + CAR_BACK + 0.3, FIRE[side > 0 ? 0 : 1], 1, 1.4);
       }
     }
-    return { x, z };
+    return { x, y, z };
+  }
+
+  /** The driver sits a little behind the middle of the car and is tipped together with it. */
+  private seat(y: number, z: number, pitch: number, hop: number): { y: number; z: number } {
+    const [up, back] = [0.5 + hop, 0.25];
+    return {
+      y: y + up * Math.cos(pitch) - back * Math.sin(pitch),
+      z: z + up * Math.sin(pitch) + back * Math.cos(pitch),
+    };
   }
 
   /** The cars of the others, each with a creature at the wheel, and a flag where their last ride ended. */
@@ -356,7 +393,7 @@ export class CarScene {
       this.show(model.group, x, -at, heading);
       const happy = isOver ? Math.abs(Math.sin(this.clock * 8 + friend.place)) * 0.25 : 0;
       this.creatures.add(
-        { x, y: 0.5 + happy, z: 0.25 - at, scale: 0.72, turn: Math.PI + heading, stride: 0 },
+        { x, ...this.seat(groundHeight(at), -at, groundPitch(at), happy), scale: 0.72, turn: Math.PI + heading, stride: 0 },
         CREATURE_COLORS[(friend.place + 1) % CREATURE_COLORS.length]
       );
     }
@@ -366,7 +403,7 @@ export class CarScene {
     // From the back to the front, so that the closest name is on top.
     for (const { friend, x, at, isOver, finish } of [...friends].sort((a, b) => b.at - a.at)) {
       if (at > ride.distance + AHEAD || at < ride.distance - 4) continue;
-      const over = this.labels.project(x, 2.75, -at);
+      const over = this.labels.project(x, groundHeight(at) + 2.75, -at);
       const { text, size } = this.labels.fitted(friend.name, 120, Math.min(17, Math.max(11, over.scale * 0.5)), 10);
       this.labels.write(text, over, size, "#1c1b19", "rgba(255, 255, 255, 0.9)");
       if (isOver) this.labels.write(`${finish} m`, { x: over.x, y: over.y - size * 1.5 }, size * 1.15, "#ffffff", FRIEND_PILL);
@@ -389,24 +426,24 @@ export class CarScene {
     // The gate drops from the sky and settles with one small bounce.
     const fall = Math.min(1, this.resting / 0.35);
     const bounce = this.resting > 0.35 ? Math.abs(Math.sin((this.resting - 0.35) * 12)) * Math.exp(-this.resting * 5) : 0;
-    this.finishGate.position.set(0, (1 - fall * fall) * 14 + bounce, -ride.distance - 2.6);
+    this.finishGate.position.set(0, groundHeight(ride.distance + 2.6) + (1 - fall * fall) * 14 + bounce, -ride.distance - 2.6);
     this.draw3D(this.finishGate);
   }
 
-  private drawLabels(ride: CarRide, car: { x: number; z: number }, friends: readonly FriendCar[], dt: number): void {
+  private drawLabels(ride: CarRide, car: { x: number; y: number; z: number }, friends: readonly FriendCar[], dt: number): void {
     this.labels.begin();
     this.drawFriendLabels(friends, ride);
     for (const metres of this.signs(ride.distance)) {
-      const at = this.labels.project(ROAD_HALF + 1.6, 1.3, -metres);
+      const at = this.labels.project(ROAD_HALF + 1.6, groundHeight(metres) + 1.3, -metres);
       this.labels.write(String(metres), at, Math.min(40, Math.max(13, at.scale * 1.1)), "#ffffff", "rgba(74, 107, 83, 0.95)");
     }
     const toRecord = ride.best - ride.distance;
     if (ride.best > 0 && toRecord > -2 && toRecord < 120) {
-      const at = this.labels.project(0, 5.4, -ride.best);
+      const at = this.labels.project(0, groundHeight(ride.best) + 5.4, -ride.best);
       this.labels.write(`★ ${ride.best}`, at, Math.min(40, Math.max(14, at.scale * 1.1)), "#ffffff", "rgba(154, 123, 79, 0.95)");
     }
     if (isRideOver(ride)) {
-      const at = this.labels.project(car.x, 3.6, car.z);
+      const at = this.labels.project(car.x, car.y + 3.6, car.z);
       const size = Math.min(64, Math.max(34, at.scale * 1.3)) * Math.min(1, this.resting * 4);
       if (size > 1) this.labels.write(`${metresOf(ride)} m`, at, size, "#ffffff", "rgba(28, 27, 25, 0.88)");
     }
@@ -419,7 +456,7 @@ export class CarScene {
     if (isRideOver(ride)) this.resting += dt;
     this.react(ride, events);
 
-    const batches = [this.things, this.creatures, this.strips, this.notes, this.noteMiddles];
+    const batches = [this.things, this.creatures, this.stripes, this.notes, this.noteMiddles];
     for (const batch of batches) batch.begin();
     const car = this.drawCar(ride, dt);
     // Friends drive on also while this ride is paused.

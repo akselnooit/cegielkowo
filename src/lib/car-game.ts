@@ -1,8 +1,10 @@
 /**
- * Rules of the game with cars and a slingshot. The road is always straight. The player lets the car go and
- * then only keeps it on the road; the finish is where the car stops by itself. Drawing lives elsewhere.
+ * Rules of the game with cars and a slingshot. The road never turns, but it goes over hills, see
+ * `car-hills.ts`. The player lets the car go and then only keeps it on the road; the finish is where the car
+ * stops by itself. Drawing lives elsewhere.
  */
 
+import { roadHeight, roadSlope } from "@/lib/car-hills";
 import {
   NO_CAR_UPGRADES,
   launchSpeed,
@@ -21,19 +23,28 @@ export const CAR_HALF = 0.85;
 /** How far ahead the road is filled with banknotes. */
 export const SIGHT = 150;
 
-const STRETCH_SECONDS = 0.9;
+const STRETCH_SECONDS = 1.2;
 /** The part of the full speed that even the shortest pull gives. */
-const WEAKEST_SHOT = 0.6;
+const WEAKEST_SHOT = 0.7;
 const FRICTION = 1.2;
 const CURB_FRICTION = 7;
 const STANDING = 0.5;
 const STEERING = 7;
+/** How hard a slope pushes the car, and how fast a car in the air comes down. */
+const PUSH = 24;
+const GRAVITY = 8;
+/** With every metre it comes down harder, so that slow cars hop as well and fast ones stay in the picture. */
+const GRAVITY_PER_METRE = 20;
+/** A climb throws the car up harder than it would in the real world, so that even the first ride has a hop. */
+const KICK = 2;
+/** Shorter hops than this are only the shape of the road and nothing to celebrate. */
+const REAL_JUMP = 0.35;
 const NOTE_REACH = 1.35;
 const NOTES_IN_ROW = 4;
 /** Enough for the first upgrade right after the very first ride. */
 const SMALLEST_PAY = 5;
-const METRES_PER_COIN = 5;
-const METRES_PER_BRICK = 100;
+const METRES_PER_COIN = 12;
+const METRES_PER_BRICK = 160;
 
 export type PlaceId = "city" | "forest" | "space" | "country";
 export const PLACES: readonly PlaceId[] = ["city", "forest", "space", "country"];
@@ -70,6 +81,11 @@ export interface CarRide {
   x: number;
   /** Speed to the side; positive is to the right. */
   slide: number;
+  /** How high the wheels are over the road, and how fast the car goes up. */
+  air: number;
+  rise: number;
+  /** Seconds since the wheels left the road. */
+  airFor: number;
   /** Where on the road the finger points, or null when nobody touches the screen. */
   goal: number | null;
   /** Steering with keys. */
@@ -88,7 +104,7 @@ export interface CarRide {
 }
 
 export type CarEvent =
-  | { type: "launched" | "rumbled" | "leftRoad" | "record" }
+  | { type: "launched" | "rumbled" | "flew" | "landed" | "leftRoad" | "record" }
   | { type: "collected"; note: Note }
   | { type: "finished"; record: boolean };
 
@@ -102,6 +118,9 @@ export function createRide({ place, upgrades = NO_CAR_UPGRADES, best = 0, seed }
     speed: 0,
     x: 0,
     slide: 0,
+    air: 0,
+    rise: 0,
+    airFor: 0,
     goal: null,
     turn: 0,
     drift: 0,
@@ -163,12 +182,31 @@ function steer(ride: CarRide, dt: number): void {
 
   const wish =
     ride.goal === null ? ride.turn : Math.min(1, Math.max(-1, (ride.goal - ride.x) * 0.55));
-  // The further the ride, the harder the car pulls to a side, but steering is always stronger.
-  const pulling = 2.4 + Math.min(1.8, ride.distance / 300);
+  // The further the ride, the harder the car pulls to a side, but steering is always much stronger.
+  const pulling = 1.5 + Math.min(1, ride.distance / 900);
   // A car that hardly rolls cannot slide sideways either.
   const grip = Math.min(1, ride.speed / 8);
   ride.slide += ((wish * STEERING + ride.drift * pulling) * grip - ride.slide) * Math.min(1, dt * 6);
   ride.x += ride.slide * dt;
+}
+
+/** Over a crest a fast car leaves the road, and the road catches it again further down. */
+function fly(ride: CarRide, before: number, dt: number, events: CarEvent[]): void {
+  const road = roadHeight(ride.distance);
+  ride.rise -= (GRAVITY + GRAVITY_PER_METRE * ride.air) * dt;
+  const height = roadHeight(before) + ride.air + ride.rise * dt;
+  if (height > road + 0.001) {
+    ride.air = height - road;
+    const waited = ride.airFor;
+    ride.airFor += dt;
+    if (waited < REAL_JUMP && ride.airFor >= REAL_JUMP) events.push({ type: "flew" });
+    return;
+  }
+  if (ride.airFor >= REAL_JUMP) events.push({ type: "landed" });
+  ride.air = 0;
+  ride.airFor = 0;
+  const slope = roadSlope(ride.distance);
+  ride.rise = slope * ride.speed * (slope > 0 ? KICK : 1);
 }
 
 /** One step of the rules. */
@@ -187,11 +225,13 @@ export function stepRide(ride: CarRide, dt: number): CarEvent[] {
   const events: CarEvent[] = [];
   const before = ride.distance;
   steer(ride, dt);
-  const onCurb = isOnCurb(ride.x);
+  const onCurb = isOnCurb(ride.x) && ride.air === 0;
   if (onCurb) events.push({ type: "rumbled" });
   const braking = ride.speed / rollTime(ride.upgrades.car) + FRICTION + (onCurb ? CURB_FRICTION : 0);
-  ride.speed = Math.max(0, ride.speed - braking * dt);
+  // The slope counts for a flying car as well: otherwise the best jumps would be the shortest rides.
+  ride.speed = Math.max(0, ride.speed - (braking + PUSH * roadSlope(ride.distance)) * dt);
   ride.distance += ride.speed * dt;
+  fly(ride, before, dt, events);
 
   layNotes(ride);
   ride.notes = ride.notes.filter((note) => {

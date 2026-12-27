@@ -20,12 +20,12 @@ export function carUpgradePrice(upgrade: CarUpgradeId, owned: number): number {
 
 /** Metres per second of a car shot from the fully stretched slingshot. */
 export function launchSpeed(owned: number): number {
-  return 20 + (50 * owned) / (owned + 14);
+  return 27 + (53 * owned) / (owned + 14);
 }
 
 /** How long the car keeps its speed; a better car rolls further from the same shot. */
 export function rollTime(owned: number): number {
-  return 6 + (30 * owned) / (owned + 14);
+  return 8 + (30 * owned) / (owned + 14);
 }
 
 /** Twice the money with the first step, then 4, 6, 8 and so on. */

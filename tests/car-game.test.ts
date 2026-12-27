@@ -13,7 +13,8 @@ import {
   type CarEvent,
   type CarRide,
 } from "@/lib/car-game";
-import { FIRST_CAR_PROGRESS, buyCarUpgrade, finishRide, parseCarProgress } from "@/lib/car-progress";
+import { hillStart } from "@/lib/car-hills";
+import { FIRST_CAR_PROGRESS, buyCarUpgrade, finishRide, parseCarProgress, type CarProgress } from "@/lib/car-progress";
 import {
   CAR_UPGRADES,
   NO_CAR_UPGRADES,
@@ -41,7 +42,7 @@ const collector: Driver = (ride) => {
   ride.goal = ride.notes.find((note) => note.at > ride.distance + ride.speed * 0.2)?.x ?? 0;
 };
 
-function shoot(ride: CarRide, seconds = 1): CarEvent[] {
+function shoot(ride: CarRide, seconds = 2): CarEvent[] {
   holdSling(ride, true);
   for (let t = 0; t < seconds; t += DT) stepRide(ride, DT);
   holdSling(ride, false);
@@ -64,6 +65,18 @@ function rideWith(driver: Driver, seed: number, upgrades = NO_CAR_UPGRADES, best
   return ride;
 }
 
+/** A ride with somebody who collects, and how long it took. */
+function timed(upgrades: CarUpgrades, seed: number): { ride: CarRide; seconds: number } {
+  const ride = createRide({ place: "city", seed, upgrades });
+  shoot(ride);
+  let steps = 0;
+  for (; !isRideOver(ride); steps++) {
+    collector(ride);
+    stepRide(ride, DT);
+  }
+  return { ride, seconds: steps * DT };
+}
+
 const seeds = Array.from({ length: 40 }, (_, i) => i * 101 + 7);
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
@@ -77,7 +90,7 @@ describe("the slingshot", () => {
   });
 
   it("shoots faster the longer it is held, up to a limit, and even a short tap shoots", () => {
-    const speeds = [0.02, 0.4, 1, 5].map((seconds) => {
+    const speeds = [0.02, 0.4, 1.5, 5].map((seconds) => {
       const ride = createRide({ place: "city", seed: 1 });
       shoot(ride, seconds);
       return ride.speed;
@@ -158,7 +171,7 @@ describe("the ride", () => {
     expect(reach({ sling: 3 })).toBeGreaterThan(plain * 1.1);
   });
 
-  it("never takes longer than a minute, however good the car is", () => {
+  it("takes a good minute at the most, however good the car is", () => {
     const ride = createRide({ place: "city", seed: 9, upgrades: { car: 500, sling: 500, money: 0 } });
     shoot(ride);
     let steps = 0;
@@ -167,7 +180,65 @@ describe("the ride", () => {
       stepRide(ride, DT);
       steps++;
     }
-    expect(steps * DT).toBeLessThan(60);
+    expect(steps * DT).toBeLessThan(75);
+  });
+
+  it("is a real ride from the first time on, also after the shortest pull", () => {
+    const first = seeds.map((seed) => timed(NO_CAR_UPGRADES, seed));
+    // Before there were hills it was over after 61 metres and 7 seconds.
+    expect(average(first.map(({ ride }) => ride.distance))).toBeGreaterThan(180);
+    expect(average(first.map(({ seconds }) => seconds))).toBeGreaterThan(15);
+    const tapped = createRide({ place: "city", seed: 1 });
+    shoot(tapped, 0.02);
+    drive(tapped, careful);
+    expect(tapped.distance).toBeGreaterThan(hillStart(1));
+  });
+
+  it("becomes faster again on the way down", () => {
+    const ride = createRide({ place: "city", seed: 2 });
+    shoot(ride);
+    const speedAt = (metres: number) => {
+      while (ride.distance < metres) {
+        careful(ride);
+        stepRide(ride, DT);
+      }
+      return ride.speed;
+    };
+    const onTop = speedAt(hillStart(1) + 16);
+    expect(speedAt(hillStart(1) + 50)).toBeGreaterThan(onTop + 4);
+  });
+
+  it("flies over the crests, higher with a better car, and always comes down again", () => {
+    const jumps = (upgrades: CarUpgrades) => {
+      const ride = createRide({ place: "city", seed: 5, upgrades });
+      shoot(ride);
+      const types: string[] = [];
+      let highest = 0;
+      while (!isRideOver(ride)) {
+        careful(ride);
+        types.push(...stepRide(ride, DT).map(({ type }) => type).filter((type) => type === "flew" || type === "landed"));
+        highest = Math.max(highest, ride.air);
+        expect(ride.air).toBeGreaterThanOrEqual(0);
+      }
+      expect(types.filter((type) => type === "flew").length).toBe(types.filter((type) => type === "landed").length);
+      expect(types.length).toBeGreaterThan(0);
+      return highest;
+    };
+    expect(jumps(STRONG)).toBeGreaterThan(jumps(NO_CAR_UPGRADES));
+    expect(jumps({ car: 500, sling: 500, money: 0 })).toBeLessThan(10);
+  });
+
+  it("forgives a child who looks away now and then", () => {
+    const dreamer = (seed: number) => {
+      const ride = createRide({ place: "city", seed, upgrades: { car: 5, sling: 5, money: 0 } });
+      shoot(ride);
+      for (let steps = 0; !isRideOver(ride); steps++) {
+        ride.goal = steps % 150 < 60 ? 0.8 : null;
+        stepRide(ride, DT);
+      }
+      return ride.status;
+    };
+    expect(seeds.filter((seed) => dreamer(seed) === "off").length / seeds.length).toBeLessThan(0.1);
   });
 
   it("gives more banknotes to those who steer for them, and each only once", () => {
@@ -220,9 +291,42 @@ describe("what a ride pays", () => {
 
   it("always pays bricks, never multiplied and never more than a won round of another game", () => {
     expect(ridePay(0, 0, NO_CAR_UPGRADES).bricks).toBe(1);
-    expect(ridePay(450, 0, NO_CAR_UPGRADES).bricks).toBe(5);
-    expect(ridePay(450, 9, { car: 9, sling: 9, money: 9 }).bricks).toBe(5);
+    expect(ridePay(700, 0, NO_CAR_UPGRADES).bricks).toBe(5);
+    expect(ridePay(700, 9, { car: 9, sling: 9, money: 9 }).bricks).toBe(5);
     expect(ridePay(100_000, 0, NO_CAR_UPGRADES).bricks).toBe(ROUND_BRICKS);
+  });
+
+  it("fills the village as slowly as before the hills, when rides were three times as short", () => {
+    /** Bricks and steps of upgrades after so many minutes of play, with 9 seconds between two rides. */
+    const after = (minutes: number) => {
+      let [progress, seconds, bricks] = [FIRST_CAR_PROGRESS, 0, 0];
+      for (let seed = 1; seconds < minutes * 60; seed++) {
+        const { ride, seconds: length } = timed(progress.upgrades, seed);
+        const finished = finishRide(progress, metresOf(ride), ride.collected);
+        progress = finished.progress;
+        bricks += finished.pay.bricks;
+        seconds += length + 9;
+        for (let next: CarProgress | null = progress; next; ) {
+          progress = next;
+          const [cheapest] = [...CAR_UPGRADES].sort(
+            (a, b) => carUpgradePrice(a, next!.upgrades[a]) - carUpgradePrice(b, next!.upgrades[b])
+          );
+          next = buyCarUpgrade(progress, cheapest);
+        }
+      }
+      return { bricks: bricks / (seconds / 60), steps: progress.upgrades.car };
+    };
+    // Measured the same way on the flat road: minutes, bricks a minute, steps of the car.
+    for (const [minutes, bricksBefore, stepsBefore] of [
+      [5, 7.3, 23],
+      [15, 9.9, 42],
+      [60, 11.9, 57],
+    ]) {
+      const { bricks, steps } = after(minutes);
+      expect(bricks, `${minutes} minutes`).toBeGreaterThan(bricksBefore * 0.75);
+      expect(bricks, `${minutes} minutes`).toBeLessThan(bricksBefore * 1.1);
+      expect(Math.abs(steps - stepsBefore), `${minutes} minutes`).toBeLessThanOrEqual(4);
+    }
   });
 
   it("lets every early ride buy something, the very first one too", () => {

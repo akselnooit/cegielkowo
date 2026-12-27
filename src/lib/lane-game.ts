@@ -86,6 +86,7 @@ export interface Spawn {
 
 export type GameEvent =
   | { type: "shot" }
+  | { type: "bossCame" }
   | { type: "hit"; entity: Entity }
   | { type: "tamed"; entity: Entity }
   | { type: "opened"; entity: Entity }
@@ -354,6 +355,7 @@ export function stepGame(state: GameState, dt: number): GameEvent[] {
 
   while (state.spawned < state.plan.length && state.plan[state.spawned].at <= state.time) {
     spawnEntity(state, state.plan[state.spawned], SPAWN_Z);
+    if (state.plan[state.spawned].size === "boss") events.push({ type: "bossCame" });
     state.spawned++;
   }
 

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { FigureBatch, type Pose } from "@/components/shared/part-batch";
 import { crystal, cut, turned } from "@/components/theme/shapes";
-import { THEME, dyedColor, themed } from "@/components/theme/theme";
+import { dyedColor, themed } from "@/components/theme/theme";
 
 const plain = (hex: number) => new THREE.Color(hex);
 
@@ -140,6 +140,3 @@ export class CreatureBatch {
     this.figures.dispose();
   }
 }
-
-/** How high something has to sit that is put on the head of a creature, on top of its own hat. */
-export const CREATURE_TOP = THEME === "classic" ? 1.52 : 1.66;
