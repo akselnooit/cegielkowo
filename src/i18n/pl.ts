@@ -233,9 +233,9 @@ export const pl = {
       title: "Głodne węże",
       points: "Punkty",
       lives: "Życia",
-      bossIn: "Sekundy do bossa",
-      collect: "Punkty potrzebne, żeby zjeść bossa:",
-      bossReady: "Możesz zjeść bossa",
+      boss: "Punkty bossa",
+      bossReady: "Możesz go zjeść",
+      bossTooBig: "Jest jeszcze większy od ciebie",
       powers: {
         pierce: "Przebijanie",
         swap: "Zamiana wielkości",

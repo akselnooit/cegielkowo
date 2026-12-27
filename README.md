@@ -7,6 +7,9 @@ village and trade with the villages of others.
   after. Every round pays bricks, a lost one too. Nobody ever dies, and the pet game cannot be lost.
   Every level with the creatures ends with another boss: `src/lib/bosses.ts` puts them together from the number of
   the level. The cars drive over hills, and every way down makes them fast again.
+- **The boss of the snakes** crawls around the meadow with its number, bigger and in other colours on every level.
+  When the minute is up, both snakes meet face to face: whoever has more points eats the other. The boss has ten
+  points on level 1 and ten more on every next one. Whoever loses tries the same level again.
 - **Village:** 81 plots and 24 kinds of buildings. The brickworks and the mine fill up by themselves, day and
   night. Inside the brickworks waits one more game. A building can be sold for 80% of its bricks, which makes room
   for another one.
