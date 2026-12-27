@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
+  ArrowRight,
   BrickWall,
   Check,
   Coins,
@@ -24,7 +25,7 @@ import { Sheet, bigButton } from "@/components/shared/sheet";
 import { RealmSign } from "@/components/realm/realm-panel";
 import { buildingPictures } from "@/components/village/village-pictures";
 import { pl } from "@/i18n/pl";
-import { realmBehind, type OtherRealm } from "@/lib/realms";
+import { realmBehind, type OtherRealm, type RealmId } from "@/lib/realms";
 import {
   BUILDING_IDS,
   HIGHEST_FLOOR,
@@ -32,6 +33,7 @@ import {
   construction,
   floorOf,
   resourceOf,
+  saleOf,
   stepPrice,
   type BuildingId,
   type Site,
@@ -133,6 +135,7 @@ export function BuildingCard({
   onEnter,
   onFindPartner,
   onRealm,
+  onSell,
   onClose,
 }: {
   site: Site;
@@ -148,6 +151,8 @@ export function BuildingCard({
   onFindPartner: () => void;
   /** Goes through the gate to another realm. */
   onRealm: (realm: OtherRealm) => void;
+  /** Asks first; nothing is sold with a single touch. */
+  onSell: () => void;
   onClose: () => void;
 }) {
   const text = pl.game.village;
@@ -156,6 +161,7 @@ export function BuildingCard({
   const gold = resourceOf(site.building) === "gold";
   const Gathered = gold ? Coins : BrickWall;
   const realm = realmBehind(site.building);
+  const sale = saleOf({ ...site, gathered: waiting });
   return (
     <Sheet label={text.buildings[site.building]} onClose={onClose}>
       <div className={panelBody}>
@@ -263,6 +269,111 @@ export function BuildingCard({
             <RefreshCw className="w-6 h-6" />
           </button>
         )}
+        {site.bricks > 0 && (
+          <button
+            type="button"
+            aria-label={`${text.sell}, ${pl.game.bricks}: ${sale.bricks}`}
+            title={text.sell}
+            onClick={onSell}
+            className={`${quietButton} tabular-nums`}
+          >
+            <House className="w-6 h-6" />
+            <ArrowRight className="w-5 h-5" />
+            <BrickWall className="w-6 h-6 text-terracotta" />
+            {sale.bricks}
+          </button>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/** Asks whether a building shall really go, and shows what comes back for it. */
+export function SellPanel({
+  site,
+  waiting,
+  partners,
+  realm,
+  onSell,
+  onKeep,
+  onClose,
+}: {
+  site: Site;
+  /** Bricks or gold that wait there and are handed out with the sale. */
+  waiting: number;
+  /** Names of the villages a market trades with. */
+  partners: readonly string[];
+  /** Where the player is now. */
+  realm: RealmId;
+  /** False when it did not work. */
+  onSell: () => Promise<boolean>;
+  onKeep: () => void;
+  onClose: () => void;
+}) {
+  const text = pl.game.village;
+  const [selling, setSelling] = useState(false);
+  const { gold, bricks } = saleOf({ ...site, gathered: waiting });
+  async function sell() {
+    setSelling(true);
+    if (!(await onSell())) setSelling(false);
+  }
+  return (
+    <Sheet label={text.sellQuestion} onClose={onClose}>
+      <div className={panelBody}>
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <BuildingPicture id={site.building} className="w-32 h-32 object-contain" />
+          <ArrowRight className="w-9 h-9 shrink-0 text-ink-muted" />
+          <div className="space-y-2 text-3xl font-semibold tabular-nums">
+            <p className="flex items-center gap-2" aria-label={`${pl.game.bricks}: ${bricks}`}>
+              <BrickWall className="w-10 h-10 text-terracotta" />
+              {bricks}
+            </p>
+            {gold > 0 && (
+              <p className="flex items-center gap-2" aria-label={`${pl.game.gold}: ${gold}`}>
+                <Coins className="w-10 h-10 text-brass" />
+                {gold}
+              </p>
+            )}
+          </div>
+        </div>
+        <h2 className="text-2xl font-semibold text-ink">{text.sellQuestion}</h2>
+        <p className="text-base text-ink-muted">{text.sellAbout}</p>
+        {site.building === "market" && partners.length > 0 && (
+          <p className="rounded-2xl bg-paper-elevated border border-line p-3 text-base text-ink">
+            <span className="flex items-center justify-center gap-1 pb-1 text-terracotta" aria-hidden="true">
+              <Handshake className="w-7 h-7" />
+              <X className="w-6 h-6" />
+            </span>
+            {text.sellTrade}: {partners.join(", ")}
+          </p>
+        )}
+        {realmBehind(site.building) === realm && (
+          <p className="flex items-center justify-center gap-2 text-base text-ink">
+            <RealmSign realm="home" className="w-6 h-6 shrink-0" />
+            {text.sellRealm}
+          </p>
+        )}
+        <button
+          type="button"
+          disabled={selling}
+          aria-label={`${text.sell}, ${pl.game.bricks}: ${bricks}`}
+          onClick={() => void sell()}
+          className={`${bigButton} bg-terracotta text-paper`}
+        >
+          <BrickWall className="w-8 h-8" />+{bricks}
+        </button>
+        {/* At the bottom, where the button that led here was, so that a double touch keeps the building. */}
+        <button
+          type="button"
+          disabled={selling}
+          aria-label={text.keep}
+          onClick={onKeep}
+          className={`${bigButton} bg-sage text-paper`}
+        >
+          {/* Not a house: that is the sign for the way back to the usual world. */}
+          <BuildingPicture id={site.building} className="w-14 h-14 object-contain" />
+          <Check className="w-9 h-9" />
+        </button>
       </div>
     </Sheet>
   );

@@ -18,6 +18,7 @@ import {
   openGifts,
   renameVillage,
   saveLook,
+  sellBuilding,
 } from "@/server/villages";
 
 const MOST_BRICKS_AT_ONCE = 2000;
@@ -64,7 +65,9 @@ export async function POST(request: Request) {
           ? await layBricks(playerId, plot, bricks)
           : action === "collect"
             ? await collectAt(playerId, plot)
-            : null;
+            : action === "sell" && isBuildingId(building)
+              ? await sellBuilding(playerId, plot, building)
+              : null;
     if (!change) throw new Refusal(400, "invalid");
     return change;
   });

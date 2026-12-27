@@ -5,7 +5,7 @@ import { GET, POST } from "@/app/api/world/route";
 import { fullPrice, stepPrice } from "@/lib/village";
 import type { Home, Neighbour } from "@/lib/world-view";
 import { closeDb, getDb, schema } from "@/server/db";
-import { chooseBuilding, collectAt, homeOf, layBricks, markPlaying, neighboursOf, setTrade } from "@/server/villages";
+import { chooseBuilding, collectAt, homeOf, layBricks, markPlaying, neighboursOf, sellBuilding, setTrade } from "@/server/villages";
 
 const START = new Date("2027-02-01T18:00:00Z");
 const later = (hours: number) => new Date(START.getTime() + hours * HOUR);
@@ -92,6 +92,47 @@ describe("trade between two villages", () => {
       expect(await waiting(playerId, later(100))).toBe(50);
       expect((await homeOf(playerId, later(12)))!.partners).toEqual([]);
     }
+  });
+
+  it("ends when a market is sold, and nobody loses what the wagons have brought", async () => {
+    const ala = await trader("ala", 5);
+    const ola = await trader("ola", 5);
+    const ula = await trader("ula", 5);
+    await setTrade(ala.playerId, ola.villageId, true, START);
+    await setTrade(ala.playerId, ula.villageId, true, START);
+    await setTrade(ola.playerId, ula.villageId, true, START);
+    const before = (await homeOf(ala.playerId, later(12)))!.wallet.bricks;
+    const sale = await sellBuilding(ala.playerId, MARKET, "market", later(12));
+    expect(sale!.amount).toBe(fullPrice("market") * 0.8 + 50);
+    expect(sale!.home).toMatchObject({ village: [], partners: [], wallet: { bricks: before + sale!.amount } });
+    expect((await homeOf(ola.playerId, later(12)))!.partners).toEqual([ula.villageId]);
+    expect(await waiting(ola.playerId, later(12))).toBe(50);
+    expect(await waiting(ula.playerId, later(24))).toBe(100);
+
+    // A new market begins with an empty store and without partners.
+    await chooseBuilding(ala.playerId, MARKET + 1, "market", later(20));
+    await layBricks(ala.playerId, MARKET + 1, fullPrice("market"), later(20));
+    expect(await waiting(ala.playerId, later(60))).toBe(0);
+  });
+
+  it("does not end when something else is sold", async () => {
+    const ala = await trader("ala", 1);
+    const ola = await trader("ola", 1);
+    await setTrade(ala.playerId, ola.villageId, true, START);
+    await chooseBuilding(ala.playerId, 3, "garden", START);
+    await layBricks(ala.playerId, 3, 5, START);
+    expect((await sellBuilding(ala.playerId, 3, "garden", START))!.home.partners).toEqual([ola.villageId]);
+    // There is no market on this plot, so nothing happens to the real one.
+    expect((await sellBuilding(ala.playerId, 3, "market", START))!.home.partners).toEqual([ola.villageId]);
+  });
+
+  it("ends well also when both sell their market at the same moment", async () => {
+    const ala = await trader("ala", 5);
+    const ola = await trader("ola", 5);
+    await setTrade(ala.playerId, ola.villageId, true, START);
+    const sales = await Promise.all([ala, ola].map(({ playerId }) => sellBuilding(playerId, MARKET, "market", later(12))));
+    for (const sale of sales) expect(sale!.amount).toBe(fullPrice("market") * 0.8 + 50);
+    expect(await (await getDb()).select().from(schema.trades)).toEqual([]);
   });
 
   it("does not bring more to somebody with many partners", async () => {

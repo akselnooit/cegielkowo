@@ -6,7 +6,8 @@ village and trade with the villages of others.
 - **Games:** creatures on three lanes, hungry snakes, cars shot from a slingshot, and dogs and cats to look
   after. Every round pays bricks, a lost one too. Nobody ever dies, and the pet game cannot be lost.
 - **Village:** 81 plots and 24 kinds of buildings. The brickworks and the mine fill up by themselves, day and
-  night. Inside the brickworks waits one more game.
+  night. Inside the brickworks waits one more game. A building can be sold for 80% of its bricks, which makes room
+  for another one.
 - **World:** every player has one village. Zoom out far enough and the villages of all others appear around it.
 - **Trade:** two villages with a market can trade. Wagons pulled by creatures drive between them and bring
   bricks: at most 100 a day while nobody plays, faster while somebody does.

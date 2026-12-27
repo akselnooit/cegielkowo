@@ -15,6 +15,7 @@ import {
   placeOf,
   plotAt,
   resourceOf,
+  saleOf,
   stepPrice,
   storeSize,
   type BuildingId,
@@ -87,6 +88,38 @@ describe("the building plan of a village", () => {
   });
 });
 
+describe("selling a building", () => {
+  it("gives back 80% of the bricks, rounded up, and never more than was laid", () => {
+    for (const id of BUILDING_IDS) {
+      for (let bricks = 0; bricks <= fullPrice(id); bricks++) {
+        const sale = saleOf(site(1, id, bricks));
+        expect(sale.gold).toBe(0);
+        expect(sale.bricks).toBeLessThanOrEqual(bricks);
+        expect(sale.bricks * 5).toBeGreaterThanOrEqual(bricks * 4);
+        expect(sale.bricks * 5).toBeLessThan(bricks * 4 + 5);
+      }
+    }
+    expect(saleOf(site(1, "palace", 100)).bricks).toBe(80);
+    expect(saleOf(site(1, "castle", fullPrice("castle"))).bricks).toBe(1584);
+  });
+
+  it("costs a fifth of the rounds it took, so that a change of mind hurts little but never pays", () => {
+    const lost = (id: BuildingId, bricks: number) => (bricks - saleOf(site(1, id, bricks)).bricks) / ROUND_BRICKS;
+    // The first step of a palace takes ten rounds, and two of them are gone when it is sold.
+    expect(lost("palace", stepPrice("palace", 1))).toBe(2);
+    // The dearest building of all: 198 rounds to build, 40 to change it for something else.
+    expect(fullPrice("castle") / ROUND_BRICKS).toBe(198);
+    expect(lost("castle", fullPrice("castle"))).toBeCloseTo(40, 0);
+    for (const id of BUILDING_IDS) expect(lost(id, stepPrice(id, 1))).toBeGreaterThan(0);
+  });
+
+  it("hands out what still waits in the store", () => {
+    expect(saleOf(site(1, "brickworks", 150, 50))).toEqual({ gold: 0, bricks: 170 });
+    expect(saleOf(site(1, "mine", 15, 20))).toEqual({ gold: 20, bricks: 12 });
+    expect(saleOf(site(1, "market", 66, 7))).toEqual({ gold: 0, bricks: 60 });
+  });
+});
+
 describe("what the creatures gather by themselves", () => {
   it("fills the store of the brickworks within a day and holds 50 bricks at the most", () => {
     expect(storeSize("brickworks", 0)).toBe(0);
@@ -117,6 +150,20 @@ describe("the creatures in a village", () => {
     );
     const full = Array.from({ length: PLOT_COUNT }, (_, plot) => site(plot, "garden", fullPrice("garden")));
     expect(villagersFor(full)).toBe(MOST_VILLAGERS);
+  });
+
+  it("move out with a building that is sold", () => {
+    const [garden, pond] = [site(0, "garden", fullPrice("garden")), site(44, "pond", fullPrice("pond"))];
+    const crowd = new VillagePeople(createRandom(5));
+    crowd.settle([garden, pond]);
+    for (let i = 0; i < 60 * 20; i++) crowd.step(1 / 60);
+    crowd.settle([pond]);
+    expect(crowd.people).toHaveLength(HIGHEST_FLOOR);
+    for (let i = 0; i < 60 * 120; i++) crowd.step(1 / 60);
+    expect(new Set(crowd.people.map(({ plot }) => plot))).toEqual(new Set([44]));
+    crowd.settle([]);
+    expect(crowd.people).toEqual([]);
+    crowd.step(1);
   });
 
   it("walk only between real buildings and never across a plot", () => {

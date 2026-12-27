@@ -1,5 +1,7 @@
 /** A village: what can be built on its plots with the bricks from every game, and what it gives back. */
 
+import type { Wallet } from "@/lib/wallet";
+
 export type Resource = "bricks" | "gold";
 
 interface BuildingPlan {
@@ -140,6 +142,18 @@ export function storeSize(building: BuildingId, floor: number): number {
 /** What the creatures of the brickworks and the mine have gathered by themselves, day and night. */
 export function gatheredAfter(building: BuildingId, floor: number, hours: number): number {
   return Math.floor(storeSize(building, floor) * Math.min(1, Math.max(0, hours) / HOURS_TO_FILL));
+}
+
+/** How much of the bricks comes back for a building that is sold. The rest is the price of a change of mind. */
+export const SALE_PERCENT = 80;
+
+/** What a player gets for a building: most of its bricks, and everything that still waits there. */
+export function saleOf(site: Site): Wallet {
+  // Rounded in favour of the player, but never to more than was laid.
+  const sale = { gold: 0, bricks: Math.ceil((site.bricks * SALE_PERCENT) / 100) };
+  const resource = resourceOf(site.building);
+  if (resource) sale[resource] += site.gathered;
+  return sale;
 }
 
 /** The middle of a plot. The village lies around the origin. */

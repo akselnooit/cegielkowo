@@ -59,6 +59,22 @@ describe("the way into another realm", () => {
     expect((await change({ action: "move", realm: "moon" })).status).toBe(400);
   });
 
+  it("leads home when its gate is sold, and stays open when the other gate is", async () => {
+    const playerId = await settle("ala", 1000);
+    await build("arena", 5);
+    await build("palace", 6);
+    await change({ action: "move", realm: "arena" });
+    await addPoints(playerId, 3);
+    expect((await change({ action: "sell", plot: 6, building: "palace" })).home.realm).toBe("arena");
+    expect((await change({ action: "sell", plot: 5, building: "barracks" })).home.realm).toBe("home");
+    expect(await visitorOf(playerId)).toMatchObject({ realm: "home", barracks: 0 });
+    expect((await change({ action: "move", realm: "arena" })).status).toBe(409);
+    // The points are still there when the barracks are.
+    await build("arena", 7);
+    await change({ action: "move", realm: "arena" });
+    expect((await board()).board.own).toEqual({ place: 1, points: 3 });
+  });
+
   it("leads there on every device and stays so, but no neighbour learns about it", async () => {
     await settle("ala", 1000);
     await build("palace", 5);

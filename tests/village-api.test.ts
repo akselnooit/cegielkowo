@@ -162,6 +162,51 @@ describe("building", () => {
     expect(home.wallet).toEqual({ gold: 20, bricks: 0 });
   });
 
+  it("sells a building for 80% of its bricks and frees the plot for another one", async () => {
+    await settle("ala", 200);
+    await order({ action: "build", plot: 7, building: "palace" });
+    await order({ action: "build", plot: 8, building: "garden" });
+    await order({ action: "lay", plot: 7, bricks: 150 });
+    const { home, amount } = await order({ action: "sell", plot: 7, building: "palace" });
+    expect(amount).toBe(120);
+    expect(home.wallet).toEqual({ gold: 0, bricks: 170 });
+    expect(home.village).toEqual([site(8, "garden", 0)]);
+    // The only palace of the village is gone, so another one may stand anywhere, and something else on its plot.
+    await order({ action: "build", plot: 7, building: "tower" });
+    await order({ action: "build", plot: 9, building: "palace" });
+    expect((await look()).village).toEqual([site(7, "tower", 0), site(8, "garden", 0), site(9, "palace", 0)]);
+  });
+
+  it("sells only what stands there, and only once, on however many devices one asks", async () => {
+    await settle("ala", 100);
+    await order({ action: "build", plot: 7, building: "mill" });
+    // Without a brick there is nothing to sell; another building can be chosen instead.
+    expect((await order({ action: "sell", plot: 7, building: "mill" })).amount).toBe(0);
+    await order({ action: "lay", plot: 7, bricks: 50 });
+    expect((await order({ action: "sell", plot: 7, building: "castle" })).amount).toBe(0);
+    expect((await order({ action: "sell", plot: 6, building: "mill" })).amount).toBe(0);
+    const sales = await Promise.all(Array.from({ length: 4 }, () => order({ action: "sell", plot: 7, building: "mill" })));
+    expect(sales.map(({ amount }) => amount).sort((a, b) => a - b)).toEqual([0, 0, 0, 40]);
+    expect((await look()).wallet.bricks).toBe(90);
+    expect((await look()).village).toEqual([]);
+  });
+
+  it("hands out what was gathered with the sale, and a new store begins empty", async () => {
+    await settle("ala", 25);
+    await order({ action: "build", plot: 3, building: "brickworks" });
+    await order({ action: "lay", plot: 3, bricks: 10 });
+    await order({ action: "build", plot: 4, building: "mine" });
+    await order({ action: "lay", plot: 4, bricks: 15 });
+    await waitHours(24);
+    expect((await order({ action: "sell", plot: 4, building: "mine" })).home.wallet).toEqual({ gold: 20, bricks: 12 });
+    // 8 of the 10 bricks, and the 18 from the store.
+    expect((await order({ action: "sell", plot: 3, building: "brickworks" })).amount).toBe(26);
+    await order({ action: "build", plot: 3, building: "brickworks" });
+    const { home } = await order({ action: "lay", plot: 3, bricks: 10 });
+    expect(home.village).toEqual([site(3, "brickworks", 10)]);
+    expect(home.wallet).toEqual({ gold: 20, bricks: 28 });
+  });
+
   it("refuses anything that is not a sensible change", async () => {
     await settle("ala", 50);
     for (const body of [
@@ -173,6 +218,9 @@ describe("building", () => {
       { action: "build", plot: 81, building: "mill" },
       { action: "build", plot: 1.5, building: "mill" },
       { action: "collect", plot: -1 },
+      { action: "sell", plot: 3 },
+      { action: "sell", plot: 3, building: "bank" },
+      { action: "sell", plot: 81, building: "mill" },
       { action: "lay", plot: 3, bricks: 0 },
       { action: "lay", plot: 3, bricks: -5 },
       { action: "lay", plot: 3, bricks: 1.5 },

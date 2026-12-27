@@ -3,7 +3,7 @@ import { and, asc, count, eq, inArray, isNull, lt, max, ne, or, sql } from "driz
 import { parseLook, randomLook, type Look } from "@/lib/avatar";
 import { MOST_FRIENDS, giftsWorth } from "@/lib/friends";
 import { ownsLook, parseCloset, type Worn } from "@/lib/skins";
-import { gateFloor, mayEnter, parseRealm, type RealmId } from "@/lib/realms";
+import { gateFloor, mayEnter, parseRealm, realmBehind, type RealmId } from "@/lib/realms";
 import { emptied, inStore, settled, type TradeBook } from "@/lib/trade";
 import {
   canChoose,
@@ -13,8 +13,10 @@ import {
   gatheredAfter,
   isBuildingId,
   resourceOf,
+  saleOf,
   siteAt,
   type BuildingId,
+  type Site,
   type Village,
 } from "@/lib/village";
 import { nameKey } from "@/lib/village-name";
@@ -177,7 +179,7 @@ function saveBook(tx: Executor, villageId: number, book: TradeBook) {
 
 export interface HomeChange {
   home: Home;
-  /** Bricks laid, or bricks or gold collected; 0 when nothing changed. */
+  /** Bricks laid, bricks or gold collected, or bricks for a sold building; 0 when nothing changed. */
   amount: number;
 }
 
@@ -263,6 +265,41 @@ export function collectAt(playerId: number, plot: number, now = new Date()) {
       .set({ [resource]: sql`${players[resource]} + ${site.gathered}` })
       .where(eq(players.id, playerId));
     return site.gathered;
+  });
+}
+
+/**
+ * Sells a building, so that its plot is free for another one. The building is named as well, because another
+ * device may have put something else on the plot in the meantime.
+ */
+export async function sellBuilding(playerId: number, plot: number, building: BuildingId, now = new Date()) {
+  const isSold = (site: Site | null) => site !== null && site.building === building && site.bricks > 0;
+  if (building === "market") {
+    // Nobody trades with a market that is gone. What the wagons have brought to the others until now is theirs.
+    const home = await homeOf(playerId, now);
+    const ending = home && isSold(siteAt(home.village, plot)) ? home.partners : [];
+    for (const partner of ending) await setTrade(playerId, partner, false, now);
+  }
+  return changeHome(playerId, now, async (tx, { id, village, partners, realm, book }) => {
+    const site = siteAt(village, plot);
+    if (!site || !isSold(site)) return 0;
+    if (building === "market") {
+      // Somebody has begun to trade a moment ago, so the market stays until the player asks again.
+      if (partners.length > 0) return 0;
+      await saveBook(tx, id, { ...emptied(book), seenAt: now.getTime() });
+    }
+    const { gold, bricks } = saleOf(site);
+    await tx.delete(sites).where(and(eq(sites.villageId, id), eq(sites.plot, plot)));
+    await tx
+      .update(players)
+      .set({
+        gold: sql`${players.gold} + ${gold}`,
+        bricks: sql`${players.bricks} + ${bricks}`,
+        // The gate is the only way back, so whoever sells the one behind them has to be home already.
+        ...(realmBehind(building) === realm ? { realm: "home" } : {}),
+      })
+      .where(eq(players.id, playerId));
+    return bricks;
   });
 }
 

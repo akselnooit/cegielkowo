@@ -25,7 +25,7 @@ import { BrickworksView } from "@/components/village/brickworks-view";
 import { SkyControls } from "@/components/village/sky-controls";
 import { useWorld } from "@/components/village/use-world";
 import { watchGestures } from "@/components/village/village-gestures";
-import { BuildingCard, BuildingPicker, HomeCard, VillageCard } from "@/components/village/village-panels";
+import { BuildingCard, BuildingPicker, HomeCard, SellPanel, VillageCard } from "@/components/village/village-panels";
 import { STICK_RADIUS, WorldScene, type Destination, type Touched } from "@/components/village/world-scene";
 import { pl } from "@/i18n/pl";
 import { randomLook, type Look } from "@/lib/avatar";
@@ -33,19 +33,20 @@ import type { ActId } from "@/lib/avatar-moves";
 import type { AttackId } from "@/lib/duel";
 import type { Present } from "@/lib/live";
 import { GATES, gateFloor, realmBehind, type OtherRealm, type RealmId } from "@/lib/realms";
-import { WORTH_COLLECTING, floorOf, freePlot, resourceOf, siteAt, type BuildingId } from "@/lib/village";
+import { WORTH_COLLECTING, floorOf, freePlot, resourceOf, siteAt, type BuildingId, type Site } from "@/lib/village";
 import type { Home, Neighbour } from "@/lib/world-view";
 
 type VillageOrder =
   | { action: "build"; plot: number; building: BuildingId }
   | { action: "lay"; plot: number; bricks: number }
   | { action: "collect"; plot: number }
+  | { action: "sell"; plot: number; building: BuildingId }
   | { action: "move"; realm: RealmId }
   | { action: "unwrap" };
 
 /** What lies open over the world. */
 type Open =
-  | { what: "picker" | "card" | "brickworks"; plot: number }
+  | { what: "picker" | "card" | "sell" | "brickworks"; plot: number }
   | { what: "village"; id: number }
   | { what: "home" | "players" | "invite" | "board" | "ball" }
   /** Whether the figure goes out afterwards, or is on foot already. */
@@ -293,6 +294,32 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
     if (behind === "arena" && realm === "arena") link.reopen();
   }
 
+  /** Sells a building and asks what shall stand there instead. False when it did not work. */
+  async function sell({ plot, building }: Site): Promise<boolean> {
+    const change = await send({ action: "sell", plot, building });
+    if (!change || change.amount === 0) return false;
+    if (change.home.realm !== realm) {
+      // The gate of this realm is gone, and the player is back in the usual world.
+      window.location.reload();
+      return true;
+    }
+    setOpen(null);
+    sounds.unlock();
+    sounds.play([{ type: "freed" }]);
+    sceneRef.current?.show(change.home, neighbours);
+    sceneRef.current?.collected(plot, "bricks", change.amount);
+    window.setTimeout(() => {
+      // Whoever has gone on to something else is not disturbed.
+      if (!sceneRef.current?.walker) setOpen((now) => now ?? { what: "picker", plot });
+    }, LAST_LOOK);
+    if (building === "market" && home.partners.length > 0) {
+      // The roads of the others lead somewhere else now.
+      const answer = await ask("/api/world");
+      if (answer.ok) setNeighbours(answer.data.neighbours as Neighbour[]);
+    }
+    return true;
+  }
+
   /** Goes to another realm, or back home. Everything there looks different, so the page begins anew. */
   async function move(goal: RealmId): Promise<boolean> {
     if (!(await send({ action: "move", realm: goal }))) return false;
@@ -422,6 +449,8 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   );
 
   const site = open && "plot" in open ? siteAt(home.village, open.plot) : null;
+  const waiting = site?.building === "market" ? inMarket : (site?.gathered ?? 0);
+  const partners = home.partners.flatMap((id) => neighbours.find((item) => item.id === id)?.name ?? []);
   const neighbour = open?.what === "village" ? neighbours.find(({ id }) => id === open.id) : undefined;
   const free = freePlot(home.village);
   const atHome = looking === home.id;
@@ -552,9 +581,9 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
       {open?.what === "card" && site && (
         <BuildingCard
           site={site}
-          waiting={site.building === "market" ? inMarket : site.gathered}
+          waiting={waiting}
           bricks={wallet.bricks}
-          partners={home.partners.flatMap((id) => neighbours.find((item) => item.id === id)?.name ?? [])}
+          partners={partners}
           onClose={() => setOpen(null)}
           onLay={(bricks) => void lay(open.plot, bricks)}
           onCollect={() => void collect(open.plot)}
@@ -562,6 +591,18 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
           onEnter={() => setOpen({ what: "brickworks", plot: open.plot })}
           onFindPartner={openMap}
           onRealm={(behind) => setOpen({ what: "realm", realm: behind })}
+          onSell={() => setOpen({ what: "sell", plot: open.plot })}
+        />
+      )}
+      {open?.what === "sell" && site && (
+        <SellPanel
+          site={site}
+          waiting={waiting}
+          partners={partners}
+          realm={realm}
+          onSell={() => sell(site)}
+          onKeep={() => setOpen({ what: "card", plot: open.plot })}
+          onClose={() => setOpen(null)}
         />
       )}
       {open?.what === "brickworks" && site && (

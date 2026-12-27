@@ -294,6 +294,12 @@ export const pl = {
       collect: "Zbierz",
       steps: "Ukończone etapy",
       playBrickworks: "Rób cegły w cegielni",
+      sell: "Sprzedaj",
+      sellQuestion: "Sprzedać ten budynek?",
+      sellAbout: "Dostaniesz z powrotem 80% cegieł i zbudujesz w tym miejscu coś innego.",
+      sellTrade: "Skończy się handel z wioskami",
+      sellRealm: "Wrócisz do zwykłego świata.",
+      keep: "Nie, zostaw",
       buildings: {
         garden: "Kwiaty",
         trees: "Lasek",
