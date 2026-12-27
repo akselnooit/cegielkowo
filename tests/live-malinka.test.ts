@@ -132,7 +132,8 @@ describe("matches on the server", () => {
   it("write down how a match has ended, and the level follows", { timeout: 30_000 }, async () => {
     const { live, come, wait, saved, records } = hill();
     const ala = come(1)!;
-    for (let i = 0; i < 40 && saved.length === 0; i++) await wait(30, ala);
+    // The end stays on the screen for a while, and only then the next match begins with new points.
+    for (let i = 0; i < 240 && saved.length === 0; i++) await wait(5, ala);
     expect(saved).toEqual([1]);
     const [{ won, before, record, best }] = ala.all("record");
     expect(before).toEqual(FIRST_HILL_RECORD);
