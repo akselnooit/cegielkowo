@@ -1,14 +1,16 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CREATURE_COLORS, CREATURE_TOP, CreatureBatch, DARK, WHITE } from "@/components/shared/creature-figure";
+import { CREATURE_COLORS, CreatureBatch, DARK, WHITE } from "@/components/shared/creature-figure";
 import { LabelLayer, Sparks } from "@/components/shared/effects";
 import { FigureBatch, PartBatch } from "@/components/shared/part-batch";
 import type { Fellow } from "@/components/shared/together-link";
+import { BossCast } from "@/components/creatures/boss-figure";
 import { SIDE_CREATURES, SIDE_SOLDIERS, SideLanes, type SideSquad } from "@/components/creatures/side-lanes";
 import { SQUAD_PAINTS, type SquadPaint } from "@/components/skins/skin-paints";
 import { crystal, floss, fir, heart, turned } from "@/components/theme/shapes";
 import { BOARD } from "@/components/theme/signs";
 import { THEME, color, hue, themed } from "@/components/theme/theme";
+import { bossSize } from "@/lib/bosses";
 import {
   LANES,
   SPAWN_Z,
@@ -37,13 +39,16 @@ function uniformOf({ helmet, tunic, boots }: SquadPaint, weapon: WeaponId): THRE
 }
 
 const SPELL = color(0x8a83a3);
-const CREATURE_SCALE: Record<CreatureSize, number> = { small: 0.72, medium: 1.05, big: 1.5, boss: 2.7 };
+/** The boss has a size of its own on every level, see `bosses.ts`. */
+const CREATURE_SCALE: Record<Exclude<CreatureSize, "boss">, number> = { small: 0.72, medium: 1.05, big: 1.5 };
+/** Whose boss it is, beside those of friends. */
+const OWN = "own";
 
 const STAR = color(0xffd766);
 
 /** Someone who no longer takes part in the rules: a happy creature or a soldier on the way out or in. */
 interface Walker {
-  kind: "creature" | "soldier";
+  kind: "creature" | "soldier" | "boss";
   x: number;
   y: number;
   z: number;
@@ -93,7 +98,7 @@ export class LaneScene {
   private readonly stars: PartBatch;
   private readonly shafts: PartBatch;
   private readonly tiles: PartBatch;
-  private readonly crown: THREE.Mesh;
+  private readonly bosses: BossCast;
   private readonly disposables: { dispose(): void }[] = [];
   private readonly props = new Map<number, Prop>();
   private readonly shownX = new Map<number, number>();
@@ -114,6 +119,7 @@ export class LaneScene {
   private roomFor = -1;
   private walkers: Walker[] = [];
   private clock = 0;
+  private isBossReady = false;
   private readonly matrix = new THREE.Matrix4();
   private readonly mixed = Array.from({ length: 12 }, () => new THREE.Color());
 
@@ -155,19 +161,7 @@ export class LaneScene {
     this.shafts = this.batch(new THREE.BoxGeometry(0.045, 0.045, 0.75), 200, { glow: true });
     this.tiles = this.batch(new THREE.BoxGeometry(1.7, 1.15, 0.18), 100);
 
-    this.crown = new THREE.Mesh(
-      this.keep(new THREE.CylinderGeometry(0.34, 0.24, 0.26, 7, 1, true)),
-      this.keep(
-        new THREE.MeshStandardMaterial({
-          color: GOLD,
-          metalness: 0.35,
-          roughness: 0.35,
-          side: THREE.DoubleSide,
-        })
-      )
-    );
-    this.crown.visible = false;
-    this.scene.add(this.crown);
+    this.bosses = this.keep(new BossCast(this.scene, SPELL));
     this.side = this.keep(
       new SideLanes(this.scene, {
         soldiers: this.soldiers,
@@ -176,6 +170,7 @@ export class LaneScene {
         tiles: this.tiles,
         laneWidth: LANE_WIDTH,
         creatureScale: CREATURE_SCALE,
+        bosses: this.bosses,
         uniform: (skin, index) => this.uniform(index, skin),
         gold: Array.from({ length: 8 }, () => GOLD),
         hueOf: (id) => CREATURE_COLORS[id % CREATURE_COLORS.length],
@@ -373,24 +368,30 @@ export class LaneScene {
   private react(state: GameState, events: readonly GameEvent[]): void {
     const squadX = laneX(state.x);
     for (const event of events) {
-      if (event.type === "shot" || event.type === "won" || event.type === "lost") continue;
+      if (event.type === "shot" || event.type === "bossCame" || event.type === "won" || event.type === "lost") continue;
       const { entity } = event;
       const x = this.shownX.get(entity.id) ?? laneX(entity.lane);
       const z = -entity.z;
-      const scale = CREATURE_SCALE[entity.size];
+      const scale = entity.size === "boss" ? bossSize(state.level) : CREATURE_SCALE[entity.size];
       if (event.type === "hit") {
         if (entity.kind === "statue") this.sparks.burst(x, 1.3, z, GOLD, 3, 2.4);
         else if (entity.kind === "roll") this.sparks.burst(x, 0.9, z + 0.6, STAR, 2, 2);
         else this.sparks.burst(x, 0.8 * scale, z + 0.5 * scale, STAR, 1, 2);
       } else if (event.type === "tamed") {
-        this.sparks.burst(x, 0.8 * scale, z, hueOf(entity), entity.size === "boss" ? 70 : 9, entity.size === "boss" ? 7 : 3);
+        const isBoss = entity.size === "boss";
+        if (isBoss) {
+          const { own, second } = this.bosses.figure(OWN, state.level);
+          for (const hue of [own, second, STAR]) this.sparks.burst(x, 0.8 * scale, z, hue, 32, 7);
+        } else {
+          this.sparks.burst(x, 0.8 * scale, z, hueOf(entity), 9, 3);
+        }
         const side = x === 0 ? (entity.id % 2 === 0 ? -1 : 1) : Math.sign(x);
         this.walkers.push({
-          kind: "creature",
+          kind: isBoss ? "boss" : "creature",
           x,
           y: 0,
           z,
-          toX: side * 13,
+          toX: side * (isBoss ? 19 : 13),
           toZ: z - 3,
           speed: 6.5,
           scale,
@@ -559,7 +560,6 @@ export class LaneScene {
   }
 
   private drawEntities(state: GameState, dt: number): void {
-    this.crown.visible = false;
     for (const entity of state.entities) {
       const goal = laneX(entity.lane);
       const before = this.shownX.get(entity.id) ?? goal;
@@ -570,18 +570,16 @@ export class LaneScene {
       } else if (entity.kind === "pickup") {
         const bob = Math.sin(this.clock * 5 + entity.id) * 0.06;
         this.tiles.add(this.matrix.makeTranslation(x, 0.85 + bob, -entity.z), BOARD);
-      } else if (entity.kind === "creature" && entity.hp > 0) {
+      } else if (entity.size === "boss" && entity.hp > 0) {
+        const freed = 1 - entity.hp / entity.maxHp;
+        this.bosses.add(OWN, state.level, { x, z: -entity.z, scale: 1, turn: 0, clock: this.clock, freed });
+      } else if (entity.kind === "creature" && entity.size !== "boss" && entity.hp > 0) {
         const scale = CREATURE_SCALE[entity.size];
-        const stride = this.clock * (entity.size === "boss" ? 6 : 11) + entity.id;
+        const stride = this.clock * 11 + entity.id;
         const hop = Math.abs(Math.sin(stride)) * 0.12 * scale;
         // The own colour of a creature comes back as the spell wears off.
         const body = this.mixed[10].copy(SPELL).lerp(hueOf(entity), 0.75 * (1 - entity.hp / entity.maxHp));
         this.creatures.add({ x, y: hop, z: -entity.z, scale, turn: 0, stride }, body);
-        if (entity.size === "boss") {
-          this.crown.visible = true;
-          this.crown.position.set(x, hop + CREATURE_TOP * scale, -entity.z);
-          this.crown.scale.setScalar(scale);
-        }
       }
     }
     if (this.shownX.size > state.entities.length) {
@@ -612,7 +610,7 @@ export class LaneScene {
     }
   }
 
-  private drawWalkers(dt: number): void {
+  private drawWalkers(level: number, dt: number): void {
     this.walkers = this.walkers.filter((walker) => {
       if (walker.delay > 0) walker.delay -= dt;
       const dx = walker.toX - walker.x;
@@ -624,7 +622,9 @@ export class LaneScene {
       walker.z += (dz / left) * step;
       const stride = this.clock * 15 + walker.phase;
       const heading = Math.atan2(dx, dz);
-      if (walker.kind === "creature") {
+      if (walker.kind === "boss") {
+        this.bosses.add(OWN, level, { x: walker.x, z: walker.z, scale: 1, turn: heading * 0.5, clock: this.clock * 1.6, freed: 1 });
+      } else if (walker.kind === "creature") {
         const y = Math.abs(Math.sin(this.clock * 9 + walker.phase)) * 0.6;
         // Turned halfway to the camera, so that the happy face stays visible.
         this.creatures.add({ ...walker, y, turn: heading * 0.5, stride }, walker.hue);
@@ -652,7 +652,13 @@ export class LaneScene {
         this.labels.write(`+${entity.value}`, at, at.scale * 0.85, "#ffffff", null);
       } else if (entity.hp > 0 && (entity.kind !== "creature" || entity.size === "big" || entity.size === "boss")) {
         const top =
-          entity.kind === "statue" ? 2.1 : entity.kind === "roll" ? 1.75 : CREATURE_SCALE[entity.size] * 1.95;
+          entity.kind === "statue"
+            ? 2.1
+            : entity.kind === "roll"
+              ? 1.75
+              : entity.size === "boss"
+                ? this.bosses.figure(OWN, state.level).height
+                : CREATURE_SCALE[entity.size] * 1.95;
         const at = this.labels.project(x, top, -entity.z);
         const pill = entity.kind === "creature" ? "rgba(92, 84, 122, 0.92)" : "rgba(28, 27, 25, 0.82)";
         this.labels.write(String(entity.hp), at, Math.max(13, at.scale * 0.55), "#ffffff", pill);
@@ -666,13 +672,18 @@ export class LaneScene {
     this.clock += dt;
     this.plantTrees(others.length);
     this.react(state, events);
-    const batches = [this.soldiers, this.creatures, this.stars, this.shafts, this.tiles];
+    const batches = [this.soldiers, this.creatures, this.stars, this.shafts, this.tiles, this.bosses];
     for (const batch of batches) batch.begin();
+    if (!this.isBossReady) {
+      // Too small to be seen, only so that the graphics card has it ready and the game does not stop when it comes.
+      this.isBossReady = true;
+      this.bosses.add(OWN, state.level, { x: 0, z: 0, scale: 0.0001, turn: 0, clock: 0, freed: 0 });
+    }
     this.syncProps(state, dt);
     this.drawSquad(state, Math.abs(state.targetLane - state.x) > 0.02);
     this.drawEntities(state, dt);
     this.drawShots(state);
-    this.drawWalkers(dt);
+    this.drawWalkers(state.level, dt);
     const friends = this.side.draw(others, performance.now() / 1000, performance.now());
     this.sparks.draw(dt);
     for (const batch of batches) batch.end();

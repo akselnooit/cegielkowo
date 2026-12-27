@@ -5,6 +5,8 @@ village and trade with the villages of others.
 
 - **Games:** creatures on three lanes, hungry snakes, cars shot from a slingshot, and dogs and cats to look
   after. Every round pays bricks, a lost one too. Nobody ever dies, and the pet game cannot be lost.
+  Every level with the creatures ends with another boss: `src/lib/bosses.ts` puts them together from the number of
+  the level. The cars drive over hills, and every way down makes them fast again.
 - **The boss of the snakes** crawls around the meadow with its number, bigger and in other colours on every level.
   When the minute is up, both snakes meet face to face: whoever has more points eats the other. The boss has ten
   points on level 1 and ten more on every next one. Whoever loses tries the same level again.

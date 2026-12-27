@@ -53,7 +53,11 @@ export class Sparks {
   private readonly place = new THREE.Vector3();
   private readonly size = new THREE.Vector3();
 
-  constructor(scene: THREE.Scene) {
+  /** `floorAt` tells how high the ground is, for a scene that is not flat. */
+  constructor(
+    scene: THREE.Scene,
+    private readonly floorAt: (z: number) => number = () => 0
+  ) {
     scene.add(this.batch.mesh);
   }
 
@@ -84,8 +88,9 @@ export class Sparks {
       bit.x += bit.vx * dt;
       bit.y += bit.vy * dt;
       bit.z += bit.vz * dt;
-      if (bit.y < 0.06) {
-        bit.y = 0.06;
+      const floor = this.floorAt(bit.z) + 0.06;
+      if (bit.y < floor) {
+        bit.y = floor;
         bit.vy = 0;
         bit.vx *= 0.9;
         bit.vz *= 0.9;

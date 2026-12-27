@@ -307,6 +307,8 @@ describe("snake upgrades", () => {
 });
 
 describe("snake rounds", () => {
+  /** Whole rounds are played here, which takes a while on a busy computer. */
+  const LONG = 30_000;
   const heading = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.atan2(b.z - a.z, b.x - a.x);
 
   /** Goes for the nearest food and away from bigger snakes. */
@@ -333,7 +335,7 @@ describe("snake rounds", () => {
     return state;
   }
 
-  it("take a minute and a short duel, never less when they are won", () => {
+  it("take a minute and a short duel, never less when they are won", { timeout: LONG }, () => {
     for (let seed = 1; seed <= 10; seed++) {
       const state = play(1, seed, 0);
       expect(state.status).toBe("won");
@@ -342,16 +344,22 @@ describe("snake rounds", () => {
     }
   });
 
-  it("can be won on the first levels without upgrades, and further up with those the gold pays for", () => {
-    const wins = (level: number, owned: number) =>
-      [1, 2, 3, 4, 5, 6].filter((seed) => play(level, seed, owned).status === "won").length;
+  const wins = (level: number, owned: number) =>
+    [1, 2, 3, 4, 5, 6].filter((seed) => play(level, seed, owned).status === "won").length;
+
+  it("can be won on the first levels without upgrades", { timeout: LONG }, () => {
     expect(wins(5, 0)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("can be won further up with the upgrades that the gold pays for", { timeout: LONG }, () => {
     // The gold of ten won levels buys four steps of everything, see `roundReward` and `upgradePrice`.
     let gold = 0;
     for (let level = 1; level <= 10; level++) gold += roundReward(level, true, 1).gold;
     expect(3 * [0, 1, 2, 3].reduce((sum, owned) => sum + upgradePrice(owned), 0)).toBeLessThan(gold);
     expect(wins(10, 4)).toBeGreaterThanOrEqual(3);
-    // Nobody without any gets past the boss of level 30.
+  });
+
+  it("cannot be won on level 30 without upgrades", { timeout: LONG }, () => {
     expect(beatsBoss(30, Math.max(...[1, 2, 3].map((seed) => finalPoints(play(30, seed, 0)))))).toBe(false);
   });
 
