@@ -20,7 +20,6 @@ export function BagSheet({
   bag,
   wallet,
   hand,
-  isBuying,
   onTake,
   onBuy,
   onClose,
@@ -28,7 +27,6 @@ export function BagSheet({
   bag: Bag;
   wallet: Wallet;
   hand: Material | null;
-  isBuying: boolean;
   onTake: (material: Material) => void;
   onBuy: (material: Material) => void;
   onClose: () => void;
@@ -71,7 +69,7 @@ export function BagSheet({
               {price ? (
                 <button
                   type="button"
-                  disabled={!isAffordable || isBuying}
+                  disabled={!isAffordable}
                   aria-label={`${text.pack}: ${name}, ${PACK}. ${price.gold ? pl.game.gold : pl.game.bricks}: ${cost}`}
                   onClick={() => onBuy(material)}
                   className={`m-1.5 mt-1 h-11 rounded-xl inline-flex items-center justify-center gap-1 text-base font-semibold tabular-nums ${

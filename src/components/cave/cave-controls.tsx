@@ -196,18 +196,19 @@ export function CaveControls({
         </span>
       </header>
 
+      {/* White, because the hints lie on the picture of the cave and not on paper. */}
       {lesson === "walk" && (
         <div
           aria-hidden="true"
-          className="absolute left-[calc(env(safe-area-inset-left)+1.5rem)] bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+6.25rem)] short:bottom-6 w-32 h-32 short:w-28 short:h-28 rounded-full border-4 border-paper/80 bg-paper/25 inline-flex items-center justify-center"
+          className="absolute left-[calc(env(safe-area-inset-left)+1.5rem)] bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+6.25rem)] short:bottom-6 w-32 h-32 short:w-28 short:h-28 rounded-full border-4 border-white/80 bg-white/25 inline-flex items-center justify-center"
         >
-          <Pointer className="w-12 h-12 text-paper drop-shadow animate-bounce" />
+          <Pointer className="w-12 h-12 text-white drop-shadow animate-bounce" />
         </div>
       )}
       {(lesson === "dig" || lesson === "build") && (
         <span aria-hidden="true" className="absolute left-[42%] top-[38%]">
-          <span className="absolute -left-3 -top-4 w-14 h-14 rounded-full border-4 border-paper animate-ping" />
-          <Pointer className="w-14 h-14 text-paper fill-shade/40 drop-shadow-lg" />
+          <span className="absolute -left-3 -top-4 w-14 h-14 rounded-full border-4 border-white animate-ping" />
+          <Pointer className="w-14 h-14 text-white fill-shade/40 drop-shadow-lg" />
         </span>
       )}
 

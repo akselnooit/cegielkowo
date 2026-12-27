@@ -178,6 +178,7 @@ export function CaveView({ player, home, kit: firstKit }: { player: Player; home
 
   async function buy(material: Material) {
     sounds.unlock();
+    if (isBuying) return;
     setIsBuying(true);
     // The bricks of the last rounds have to be there before they can be spent.
     const left = (await arrive()) ? await gameRef.current?.buy(material) : null;
@@ -302,7 +303,6 @@ export function CaveView({ player, home, kit: firstKit }: { player: Player; home
           bag={kit.bag}
           wallet={wallet}
           hand={hand}
-          isBuying={isBuying}
           onTake={take}
           onBuy={(material) => void buy(material)}
           onClose={() => setOpen(null)}
