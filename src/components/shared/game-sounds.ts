@@ -50,8 +50,15 @@ const SOUNDS = {
   cut: { tones: [{ from: 900, to: 300, length: 0.15, volume: 0.08, type: "triangle" }], gap: 0.1 },
   hatched: { tones: [{ from: 300, to: 150, length: 0.3, volume: 0.1, type: "triangle" }], gap: 0 },
   bossCame: { tones: TUNE([196, 185, 196, 247], 0.18, 0.12), gap: 0 },
-  bitten: { tones: TUNE([330, 494, 659], 0.07, 0.12), gap: 0 },
-  stretched: { tones: [{ from: 110, to: 330, length: 0.9, volume: 0.07, type: "triangle" }], gap: 0 },
+  clashed: {
+    tones: [
+      { from: 190, to: 60, length: 0.35, volume: 0.18, type: "triangle" },
+      { from: 900, to: 300, length: 0.15, volume: 0.08, type: "triangle" },
+    ],
+    gap: 0,
+  },
+  popped: { tones: [{ from: 280, to: 900, length: 0.18, volume: 0.1, type: "triangle" }], gap: 0 },
+  stretched: { tones: [{ from: 110, to: 330, length: 1.2, volume: 0.07, type: "triangle" }], gap: 0 },
   launched: {
     tones: [
       { from: 190, to: 90, length: 0.12, volume: 0.13, type: "triangle" },
@@ -60,6 +67,8 @@ const SOUNDS = {
     gap: 0,
   },
   rumbled: { tones: [{ from: 120, to: 80, length: 0.06, volume: 0.06, type: "sawtooth" }], gap: 0.09 },
+  flew: { tones: [{ from: 420, to: 1250, length: 0.5, volume: 0.07 }], gap: 0 },
+  landed: { tones: [{ from: 170, to: 60, length: 0.16, volume: 0.14, type: "triangle" }], gap: 0 },
   leftRoad: { tones: [{ from: 480, to: 120, length: 0.5, volume: 0.09, type: "triangle" }], gap: 0 },
   sword: { tones: [{ from: 1400, to: 420, length: 0.14, volume: 0.06, type: "triangle" }], gap: 0.1 },
   spin: { tones: [{ from: 420, to: 1100, length: 0.4, volume: 0.07, type: "triangle" }], gap: 0 },
@@ -85,7 +94,6 @@ const SOUNDS = {
   dugFine: { tones: TUNE([1319, 1760, 2093], 0.045, 0.06), gap: 0.05 },
   placed: { tones: [{ from: 330, to: 210, length: 0.07, volume: 0.14, type: "triangle" }], gap: 0.03 },
   clinked: { tones: [{ from: 1250, to: 980, length: 0.09, volume: 0.05 }], gap: 0.25 },
-  landed: { tones: [{ from: 130, to: 60, length: 0.12, volume: 0.14, type: "triangle" }], gap: 0.15 },
   bounced: { tones: [{ from: 180, to: 760, length: 0.3, volume: 0.12, type: "triangle" }], gap: 0.1 },
   splashed: { tones: [{ from: 900, to: 220, length: 0.22, volume: 0.07 }, { from: 500, to: 1100, length: 0.14, volume: 0.04, delay: 0.12 }], gap: 0.3 },
   clanked: {

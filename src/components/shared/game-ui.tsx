@@ -333,7 +333,11 @@ export function Shop<Id extends string>({
 /** What does what, told in pictures: the upper one leads to the lower one. */
 export function PictureHints({ hints }: { hints: { from: React.ReactNode; to: React.ReactNode }[] }) {
   return (
-    <div className="grid grid-cols-4 gap-2" aria-hidden="true">
+    <div
+      className="grid gap-2"
+      style={{ gridTemplateColumns: `repeat(${hints.length}, minmax(0, 1fr))` }}
+      aria-hidden="true"
+    >
       {hints.map((hint, i) => (
         <div
           key={i}

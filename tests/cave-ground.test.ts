@@ -121,18 +121,20 @@ describe("the untouched cave", () => {
     for (const id of ["brick", "glass", "lamp", "trampoline"] as const) expect(shareOf(BLOCK[id]), id).toBeLessThan(0.0003);
   });
 
-  it("has water only where the ground is low, and no water hangs in the air", () => {
+  it("has water, and none of it hangs in the air", () => {
+    const hanging: Spot[] = [];
+    let wet = 0;
     for (let chunk = 3; chunk < CHUNK_COUNT; chunk += 23) {
-      const { x: left, z: back } = cornerOf(chunk);
-      for (let x = left; x < left + CHUNK_SIDE; x++) {
-        for (let z = back; z < back + CHUNK_SIDE; z++) {
-          for (let y = 1; y < CAVE_HEIGHT; y++) {
-            if (at(x, y, z) !== WATER) continue;
-            expect(at(x, y - 1, z), `${x}/${y}/${z}`).not.toBe(AIR);
-          }
-        }
+      const blocks = groundOf(chunk);
+      for (let i = 1; i < CHUNK_BLOCKS; i++) {
+        if (blocks[i] !== WATER) continue;
+        wet++;
+        // The block before is the one below.
+        if (blocks[i - 1] === AIR) hanging.push(spotOf(placeIn(chunk, i)));
       }
     }
+    expect(wet).toBeGreaterThan(1000);
+    expect(hanging).toEqual([]);
   });
 });
 

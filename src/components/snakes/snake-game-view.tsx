@@ -186,10 +186,8 @@ export function SnakeGameView({ player }: { player: Player }) {
     />
   );
   const door = <SkinDoor skin={closet.worn.snake} label={pl.skins.titles.snake} onOpen={() => setDressing(true)} />;
-  const bossProgress =
-    report.bossIn === null
-      ? Math.min(100, Math.round((report.points / report.bossNeeds) * 100))
-      : Math.round(((HUNT_SECONDS - report.bossIn) / HUNT_SECONDS) * 100);
+  const timeGone = Math.round(((HUNT_SECONDS - report.bossIn) / HUNT_SECONDS) * 100);
+  const bossTone = report.ready ? "text-sage" : "text-terracotta";
   const number = "px-2 rounded-full text-paper text-base font-semibold leading-7";
 
   return (
@@ -206,7 +204,7 @@ export function SnakeGameView({ player }: { player: Player }) {
       />
 
       <GameHeader
-        progress={bossProgress}
+        progress={timeGone}
         muted={muted}
         playing={screen === "playing"}
         onMute={toggleMuted}
@@ -221,27 +219,18 @@ export function SnakeGameView({ player }: { player: Player }) {
           ))}
         </span>
         <Counter icon={Worm} label={text.points} value={report.points} tone="text-terracotta" />
-        {report.bossIn !== null ? (
-          <Counter icon={Crown} label={text.bossIn} value={report.bossIn} />
-        ) : report.ready ? (
-          <span className="inline-flex items-center gap-1 text-sage" aria-label={text.bossReady}>
-            <Utensils className="w-5 h-5" />
-            <Crown className="w-6 h-6" />
-          </span>
-        ) : (
-          <span
-            className="inline-flex items-center gap-1 text-terracotta"
-            aria-label={`${text.collect} ${report.bossNeeds}`}
-          >
-            <Apple className="w-5 h-5" />
-            {report.bossNeeds}
-          </span>
-        )}
+        <span
+          className={`inline-flex items-center gap-1 ${bossTone}`}
+          aria-label={`${text.boss}: ${report.bossNeeds}. ${report.ready ? text.bossReady : text.bossTooBig}`}
+        >
+          <Crown className="w-5 h-5" />
+          {report.bossNeeds}
+        </span>
       </GameHeader>
 
       <Mates mates={mates} icon={Worm} label={text.points} />
 
-      {screen === "playing" && <PowerBar report={report} onUse={(power) => powers.push(power)} />}
+      {screen === "playing" && !report.isDuel && <PowerBar report={report} onUse={(power) => powers.push(power)} />}
 
       {screen === "menu" && (
         <Panel label={text.title}>
@@ -255,6 +244,10 @@ export function SnakeGameView({ player }: { player: Player }) {
               {
                 from: <span className={`${number} bg-terracotta`}>9</span>,
                 to: <HeartCrack className="w-7 h-7 text-terracotta" />,
+              },
+              {
+                from: <span className={`${number} bg-sage`}>{report.bossNeeds}</span>,
+                to: <Crown className="w-7 h-7 text-sage" />,
               },
               { from: <Mountain className="w-7 h-7" />, to: <Sparkles className="w-7 h-7 text-brass" /> },
             ]}
@@ -272,7 +265,21 @@ export function SnakeGameView({ player }: { player: Player }) {
 
       {(screen === "won" || screen === "lost") && (
         <Panel label={screen === "won" ? pl.game.won : pl.game.lost}>
-          <ResultPicture won={screen === "won"} reward={reward} />
+          <ResultPicture won={screen === "won"} reward={reward}>
+            <div className="flex items-center justify-center gap-3 text-3xl font-semibold tabular-nums text-ink">
+              <span className="inline-flex items-center gap-1.5" aria-label={`${text.points}: ${report.points}`}>
+                <Worm className="w-8 h-8 text-terracotta" />
+                {report.points}
+              </span>
+              <span className="text-ink-subtle" aria-hidden="true">
+                {report.points > report.bossNeeds ? ">" : report.ready ? "=" : "<"}
+              </span>
+              <span className={`inline-flex items-center gap-1.5 ${bossTone}`} aria-label={`${text.boss}: ${report.bossNeeds}`}>
+                <Crown className="w-8 h-8" />
+                {report.bossNeeds}
+              </span>
+            </div>
+          </ResultPicture>
           {door}
           {shop}
           <PlayButton

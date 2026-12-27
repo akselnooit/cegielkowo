@@ -13,6 +13,7 @@ import {
   applyPower,
   canUsePower,
   createRound,
+  finalPoints,
   headOf,
   playerSpeed,
   readyForBoss,
@@ -34,10 +35,13 @@ export interface PowerReport {
 export interface SnakeReport {
   points: number;
   lives: number;
-  /** Whole seconds until the boss comes, or null once it is there. */
-  bossIn: number | null;
+  /** Whole seconds until the duel with the boss. */
+  bossIn: number;
+  /** The points of the boss. */
   bossNeeds: number;
   ready: boolean;
+  /** Whether the two stand face to face already, where nothing can be done any more. */
+  isDuel: boolean;
   powers: Record<PowerId, PowerReport>;
 }
 
@@ -64,11 +68,12 @@ export function reportOf(state: SnakeState): SnakeReport {
     };
   }
   return {
-    points: state.player.points,
+    points: finalPoints(state),
     lives: state.lives,
-    bossIn: state.boss ? null : Math.max(0, Math.ceil(HUNT_SECONDS - state.time)),
+    bossIn: Math.max(0, Math.ceil(HUNT_SECONDS - state.time)),
     bossNeeds: state.bossNeeds,
     ready: readyForBoss(state),
+    isDuel: state.duel !== null,
     powers,
   };
 }
@@ -157,7 +162,7 @@ export function SnakeStage({
         reported = summary;
         live.current.onReport(current);
       },
-      end: () => live.current.onEnd(game.status === "won", game.player.points, game.time),
+      end: () => live.current.onEnd(game.status === "won", finalPoints(game), game.time),
     });
 
     const resize = () =>

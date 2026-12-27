@@ -35,8 +35,6 @@ export class FriendSnakes {
           goal: sight.heading,
           thinking: 0,
           chasing: 0,
-          hearts: 0,
-          resting: 0,
         };
         this.known.set(who, snake);
       }
