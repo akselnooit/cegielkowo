@@ -117,16 +117,25 @@ export const WORKSHOPS: Record<
     if (floor >= 5) for (const x of [-1.9, 1.9]) tree(group, x, -1.2, 1.1);
   },
 
-  mine: (group, floor) => {
+  // The lift inside leads down to the cave, so the way to the door stays free.
+  mine: (group, floor, spinners) => {
     put(group, "ball", "darkStone", [0, 0.7, -0.6], [3.4, 3 + floor * 0.2, 2.6]);
     put(group, "ball", "stone", [-1.2, 0.4, -0.4], [1.8, 1.8, 2]);
     put(group, "ball", "coal", [0, 0.6, 0.55], [1.1, 1.4, 0.6]);
     for (const x of [-0.6, 0.6]) put(group, "box", "wood", [x, 0.65, 0.85], [0.18, 1.3, 0.18]);
     put(group, "box", "wood", [0, 1.35, 0.85], [1.6, 0.2, 0.22]);
-    for (const x of [-0.25, 0.25]) put(group, "box", "darkStone", [x, 0.04, 1.4], [0.07, 0.06, 1.4]);
+    for (const x of [1.05, 1.55]) put(group, "box", "darkStone", [x, 0.04, 1.4], [0.07, 0.06, 1.4]);
+    const top = 2.35 + floor * 0.1;
+    for (const x of [-0.5, 0.5]) put(group, "box", "wood", [x * 1.5, top, -0.5], [0.14, 1.5, 0.14], [0, 0, x * 0.55]);
+    const wheel = new THREE.Group();
+    wheel.position.set(0, top + 0.6, -0.5);
+    put(wheel, "ring", "red", [0, 0, 0], [0.95, 0.95, 1.4]);
+    for (const turn of [0, Math.PI / 2]) put(wheel, "box", "wood", [0, 0, 0], [0.9, 0.07, 0.07], [0, 0, turn]);
+    group.add(wheel);
+    spinners.push({ part: wheel, axis: "z", speed: 1.1 });
     if (floor >= 2) {
-      put(group, "box", "blue", [0, 0.35, 1.55], [0.7, 0.4, 0.8]);
-      put(group, "ball", "gold", [0, 0.58, 1.55], [0.6, 0.4, 0.7]);
+      put(group, "box", "blue", [1.3, 0.35, 1.55], [0.7, 0.4, 0.8]);
+      put(group, "ball", "gold", [1.3, 0.58, 1.55], [0.6, 0.4, 0.7]);
     }
     const veins: Triple[] = [[1, 1.5, 0.3], [-0.9, 1.25, 0.45], [1.4, 0.7, 0.3], [0.2, 2, 0]];
     veins.slice(0, floor - 1).forEach((at) => put(group, "ball", "gold", at, [0.34, 0.34, 0.34]));

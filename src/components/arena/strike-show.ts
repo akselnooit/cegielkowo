@@ -23,6 +23,9 @@ interface Shard {
   hue: THREE.Color;
 }
 
+/** Where somebody is; in the cave with the height of the ground there. */
+type Ground = Point & { y?: number };
+
 /** What the attacks of the heroes look like: slashes, rings, bolts and a storm, all of crystals. */
 export class StrikeShow {
   private readonly batch = new PartBatch(crystal(0.3, 1), new THREE.MeshBasicMaterial(), MOST_SHARDS, false);
@@ -32,6 +35,8 @@ export class StrikeShow {
   private readonly way = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
   private readonly size = new THREE.Vector3();
+  /** The height of the ground where the attack happens that is being put together. */
+  private ground = 0;
   private static readonly UP = new THREE.Vector3(0, 1, 0);
 
   constructor(scene: THREE.Scene) {
@@ -40,7 +45,8 @@ export class StrikeShow {
 
   private fly(from: [number, number, number], to: [number, number, number], hue: THREE.Color, { wait = 0, length = 0.3, size = 0.5 } = {}): void {
     if (this.shards.length >= MOST_SHARDS) return;
-    this.shards.push({ from: new THREE.Vector3(...from), to: new THREE.Vector3(...to), wait, length, age: 0, size, hue });
+    const up = new THREE.Vector3(0, this.ground, 0);
+    this.shards.push({ from: new THREE.Vector3(...from).add(up), to: new THREE.Vector3(...to).add(up), wait, length, age: 0, size, hue });
   }
 
   private ring({ x, z }: Point, reach: number, count: number, hue: THREE.Color, wait: number, rise: number): void {
@@ -52,8 +58,9 @@ export class StrikeShow {
   }
 
   /** `targets` are those who were hit; without any the attack goes straight ahead. */
-  show(attack: AttackId, from: Point & { heading: number }, targets: readonly Point[]): void {
-    const { x, z, heading } = from;
+  show(attack: AttackId, from: Ground & { heading: number }, targets: readonly Ground[]): void {
+    const { x, y = 0, z, heading } = from;
+    this.ground = y;
     const { reach } = ATTACKS[attack];
     if (attack === "sword") {
       for (let i = 0; i < 9; i++) {
@@ -65,7 +72,7 @@ export class StrikeShow {
       this.ring(from, reach * 0.75, 14, STEEL, 0.25, 0.7);
     } else if (attack === "bolt") {
       const [target] = targets;
-      const end: [number, number, number] = target ? [target.x, 0.7, target.z] : [x + Math.sin(heading) * reach, 0.7, z + Math.cos(heading) * reach];
+      const end: [number, number, number] = target ? [target.x, 0.7 + (target.y ?? y) - y, target.z] : [x + Math.sin(heading) * reach, 0.7, z + Math.cos(heading) * reach];
       for (let i = 0; i < 6; i++) this.fly([x, 0.8, z], end, i % 2 ? GLOW : STEEL, { wait: 0.12 + i * 0.03, length: 0.24, size: 0.95 - i * 0.11 });
     } else if (attack === "leap") {
       this.ring(from, reach, 22, FIRE, 0.5, 0.15);

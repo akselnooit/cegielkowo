@@ -10,6 +10,8 @@ export interface Figure {
   name: string;
   look: Look;
   x: number;
+  /** How high the feet are; on the ground of the villages it is always 0. */
+  y?: number;
   z: number;
   heading: number;
   speed: number;
@@ -55,7 +57,7 @@ export class People {
       model.dispose();
       this.models.delete(who);
     }
-    for (const { who, look, x, z, heading, speed, act, tool = null, life, bounce = 0 } of shown) {
+    for (const { who, look, x, y = 0, z, heading, speed, act, tool = null, life, bounce = 0 } of shown) {
       let known = this.models.get(who);
       if (!known) {
         known = { model: new AvatarModel(look, this.coat, tool), look, tool, stride: 0, lift: 0, isGhost: false };
@@ -73,7 +75,7 @@ export class People {
       // Ghosts float.
       pose.lift += bounce + (isGhost ? 0.5 + Math.sin(clock * 2.4 + who) * 0.12 : 0);
       known.lift = pose.lift * SIZE;
-      known.model.place(x, z, heading, pose, size);
+      known.model.place(x, z, heading, pose, size, y);
     }
   }
 

@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 const color = (name: string) => `rgb(var(--color-${name}) / <alpha-value>)`;
 
@@ -31,7 +32,10 @@ const config: Config = {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // For phones that are held sideways, where there is hardly any height for buttons.
+    plugin(({ addVariant }) => addVariant("short", "@media (max-height: 500px)")),
+  ],
 };
 
 export default config;

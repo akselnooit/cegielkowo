@@ -1,5 +1,4 @@
-import { TUNE_BEATS, tune, type Sound, type Voice } from "@/lib/ball-tune";
-import { BEAT_SECONDS } from "@/lib/ball";
+import type { Score, Sound, Voice } from "@/lib/ball-tune";
 
 /** Notes are handed over this many seconds before they sound, so that a slow picture never disturbs the beat. */
 const AHEAD = 0.35;
@@ -7,18 +6,22 @@ const AHEAD = 0.35;
 const VOLUMES: Record<Voice, number> = { melody: 0.085, bass: 0.11, chord: 0.022, kick: 0.2, clap: 0.05, hat: 0.018 };
 
 /**
- * Plays the tune of the ball. The seconds of the music come from outside and are the same for everybody at
- * the ball, so all of them hear the same bar at the same time.
+ * Plays a tune. The seconds of the music come from outside, so that everybody at a ball hears the same bar at
+ * the same time, and so that the music of a film goes with the picture.
  */
-export class BallMusic {
-  private readonly sounds = tune();
+export class TuneMusic {
   private readonly loud: GainNode;
   private readonly noise: AudioBuffer;
   /** Which sound comes next, counted through all rounds of the tune; null before the first one. */
   private next: number | null = null;
 
-  constructor(private readonly context: AudioContext) {
+  constructor(
+    private readonly context: AudioContext,
+    private readonly score: Score,
+    private readonly volume = 1
+  ) {
     this.loud = context.createGain();
+    this.loud.gain.value = volume;
     this.loud.connect(context.destination);
     this.noise = context.createBuffer(1, Math.round(context.sampleRate * 0.25), context.sampleRate);
     const samples = this.noise.getChannelData(0);
@@ -26,21 +29,27 @@ export class BallMusic {
   }
 
   setMuted(muted: boolean): void {
-    this.loud.gain.setTargetAtTime(muted ? 0 : 1, this.context.currentTime, 0.03);
+    this.loud.gain.setTargetAtTime(muted ? 0 : this.volume, this.context.currentTime, 0.03);
+  }
+
+  /** Gets quieter until nothing can be heard any more. */
+  fade(seconds: number): void {
+    this.loud.gain.setTargetAtTime(0, this.context.currentTime, seconds / 3);
   }
 
   private timeOf(index: number): number {
-    const { sounds } = this;
-    return (Math.floor(index / sounds.length) * TUNE_BEATS + sounds[index % sounds.length].at) * BEAT_SECONDS;
+    const { sounds, beats, beatSeconds } = this.score;
+    return (Math.floor(index / sounds.length) * beats + sounds[index % sounds.length].at) * beatSeconds;
   }
 
   /** Hands over everything that sounds soon. `seconds` is how long the music has been playing. */
   play(seconds: number): void {
-    const { context, sounds } = this;
+    const { context } = this;
+    const { sounds, beats, beatSeconds } = this.score;
     if (context.state !== "running") return;
     if (this.next === null || this.timeOf(this.next) < seconds - 1) {
       // At the start, and after a break, it goes on with what comes now.
-      this.next = Math.floor(seconds / (TUNE_BEATS * BEAT_SECONDS)) * sounds.length;
+      this.next = Math.floor(seconds / (beats * beatSeconds)) * sounds.length;
       while (this.timeOf(this.next) < seconds) this.next++;
     }
     while (this.timeOf(this.next) < seconds + AHEAD) {
@@ -51,7 +60,7 @@ export class BallMusic {
 
   private sound({ voice, length, pitch }: Sound, start: number): void {
     const { context } = this;
-    const lasts = length * BEAT_SECONDS;
+    const lasts = length * this.score.beatSeconds;
     const gain = context.createGain();
     gain.connect(this.loud);
     const volume = VOLUMES[voice];

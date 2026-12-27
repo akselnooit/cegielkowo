@@ -24,6 +24,7 @@ export const TOOLS: Record<RealmId, Tool | null> = { home: null, arena: "sword",
 interface Other extends Person {
   /** Where they are drawn. */
   x: number;
+  y?: number;
   z: number;
   heading: number;
   heardAt: number;
@@ -32,12 +33,12 @@ interface Other extends Person {
 }
 
 /** What happens to somebody in a realm and is more than a picture of the world. */
-export type LiveEvent = Extract<LiveMessage, { type: "hello" | "attack" | "won" | "ball" | "act" }>;
+export type LiveEvent = Extract<LiveMessage, { type: "hello" | "attack" | "won" | "ball" | "act" | "edits" | "kit" }>;
 
 /** The life of somebody a while after they told about it. */
 const lifeOf = ({ life, since }: Health, heardAt: number, now: number) => lifeNow({ life, since: since + now - heardAt });
 
-/** The line to everybody else who is in the world right now. */
+/** The line to everybody else who is in the world, or in the cave, right now. */
 export class LiveLink extends LiveLine<LiveMessage> {
   private readonly others = new Map<number, Other>();
   /** How everybody else is, as far as heroes hear about it. */
@@ -51,8 +52,11 @@ export class LiveLink extends LiveLine<LiveMessage> {
   me = 0;
   private own: { health: Health; at: number } = { health: HEALTHY, at: 0 };
 
-  constructor(private readonly realm: RealmId) {
-    super("/api/live");
+  constructor(
+    private readonly realm: RealmId,
+    path = "/api/live"
+  ) {
+    super(path);
   }
 
   /** Tells who plays right now, whenever that changes. */
@@ -97,6 +101,11 @@ export class LiveLink extends LiveLine<LiveMessage> {
         const other = this.others.get(message.who);
         if (other) other.act = { id: message.type === "act" ? message.act : message.attack, seconds: 0 };
       }
+      if (message.type === "edits") {
+        // Whoever digs or builds swings the arm.
+        const other = this.others.get(message.who);
+        if (other) other.act = { id: "sword", seconds: 0 };
+      }
       if (message.type === "attack") {
         const now = performance.now();
         for (const { who, life } of message.hits) {
@@ -124,9 +133,9 @@ export class LiveLink extends LiveLine<LiveMessage> {
   }
 
   private welcome(person: Person): void {
-    const { x, z, heading } = person.step;
+    const { x, y, z, heading } = person.step;
     const now = performance.now();
-    this.others.set(person.who, { ...person, x, z, heading, heardAt: now, act: null, emote: null });
+    this.others.set(person.who, { ...person, x, y, z, heading, heardAt: now, act: null, emote: null });
     if (person.health) this.healths.set(person.who, { health: person.health, heardAt: now });
   }
 
@@ -141,7 +150,7 @@ export class LiveLink extends LiveLine<LiveMessage> {
     const { told } = this;
     const moved =
       !told ||
-      Math.hypot(step.x - told.x, step.z - told.z) > 0.05 ||
+      Math.hypot(step.x - told.x, step.z - told.z, (step.y ?? 0) - (told.y ?? 0)) > 0.05 ||
       Math.abs(turnBetween(told.heading, step.heading)) > 0.06 ||
       (step.speed === 0) !== (told.speed === 0);
     if (!moved && now - this.toldAt < SIGN_OF_LIFE) return;
@@ -187,15 +196,16 @@ export class LiveLink extends LiveLine<LiveMessage> {
       const share = far ? 1 : Math.min(1, dt * 8);
       other.x += (goal.x - other.x) * share;
       other.z += (goal.z - other.z) * share;
+      if (step.y !== undefined) other.y = (other.y ?? step.y) + (step.y - (other.y ?? step.y)) * share;
       other.heading += turnBetween(other.heading, step.heading) * share;
       if (other.act && (other.act.seconds += dt) >= ACT_SECONDS[other.act.id]) other.act = null;
       if (other.emote && (other.emote.seconds += dt) >= EMOTE_SECONDS) other.emote = null;
-      const { who, name, look, x, z, heading, act, emote, kin = false } = other;
+      const { who, name, look, x, y, z, heading, act, emote, kin = false } = other;
       const speed = silent > LOST ? 0 : step.speed;
       const known = this.healths.get(who);
       const life = this.realm === "arena" && known ? lifeOf(known.health, known.heardAt, now) : null;
       const tool = kin ? TOOLS[this.realm] : null;
-      return { who, name, look, x, z, heading, speed, act, emote: emote && EMOTES[emote.index], kin, tool, life };
+      return { who, name, look, x, y, z, heading, speed, act, emote: emote && EMOTES[emote.index], kin, tool, life };
     });
   }
 }

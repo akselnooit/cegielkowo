@@ -17,6 +17,11 @@ export abstract class LiveLine<Message> {
     return this.seat !== null;
   }
 
+  /** The key of the seat, for requests that do not go over this line. Null while it is closed or broken. */
+  get key(): string | null {
+    return this.seat;
+  }
+
   protected sitDown(seat: string): void {
     this.forget();
     this.seat = seat;

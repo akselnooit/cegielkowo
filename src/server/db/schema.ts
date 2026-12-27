@@ -1,4 +1,4 @@
-import { bigint, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, index, integer, jsonb, pgTable, primaryKey, serial, smallint, text, timestamp } from "drizzle-orm/pg-core";
 
 const moment = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => moment("created_at").notNull().defaultNow();
@@ -26,6 +26,8 @@ export const players = pgTable("players", {
   realm: text("realm").notNull().default("home"),
   /** Won in fights. They never go away, also when the player leaves the heroes. */
   points: integer("points").notNull().default(0),
+  /** The bag and the flag of the player in the cave, see `src/lib/cave-kit.ts`; null until the first visit. */
+  cave: jsonb("cave"),
   createdAt: createdAt(),
 });
 
@@ -99,6 +101,24 @@ export const trades = pgTable(
     createdAt: createdAt(),
   },
   (table) => [primaryKey({ columns: [table.firstId, table.secondId] }), index("idx_trades_second").on(table.secondId)]
+);
+
+/**
+ * What players have changed in the cave. Everything else there follows from `src/lib/cave-ground.ts`, so a
+ * place that is as it was in the beginning has no row.
+ */
+export const caveBlocks = pgTable(
+  "cave_blocks",
+  {
+    /** The number of the block and of its chunk, see `src/lib/cave-grid.ts`. */
+    place: integer("place").primaryKey(),
+    chunk: integer("chunk").notNull(),
+    /** What is there now, see `src/lib/cave-blocks.ts`; 0 where something was dug out. */
+    block: smallint("block").notNull(),
+    /** Whoever has built it gets it back when somebody else takes it away. */
+    ownerId: integer("owner_id").references(() => players.id, { onDelete: "set null" }),
+  },
+  (table) => [index("idx_cave_blocks_chunk").on(table.chunk)]
 );
 
 /** Moves already played. A device repeats a move until it gets an answer, and it must not count twice. */

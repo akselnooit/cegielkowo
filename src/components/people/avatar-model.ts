@@ -263,12 +263,20 @@ function heroCostume({ ball, cone, tube, crystal: stone }: AvatarKit, outfit: nu
   };
 }
 
-/** What somebody of a realm holds in the right hand, so that the others there know them. */
-export type Tool = "sword" | "wand";
+/** What somebody of a realm holds in the right hand, so that the others there know them, or everybody in the cave. */
+export type Tool = "sword" | "wand" | "pickaxe";
 
 /** Straight ahead while the arm hangs, and upright when it is stretched out. */
-function toolPieces({ ball, tube, crystal: stone }: AvatarKit, tool: Tool | null): Piece[] {
+function toolPieces({ ball, tube, smile, crystal: stone }: AvatarKit, tool: Tool | null): Piece[] {
   const hand = -0.44;
+  if (tool === "pickaxe") {
+    return [
+      { shape: tube, color: 0xc99a5b, at: [0, hand, 0.36], size: [0.05, 1.02, 0.05], turn: [Math.PI / 2, 0, 0] },
+      { shape: tube, color: 0x6b7683, at: [0, hand, 0.82], size: [0.08, 0.14, 0.08], turn: [Math.PI / 2, 0, 0] },
+      // Half a ring, with its ends towards the hand.
+      { shape: smile, color: 0xa9b5bf, at: [0, hand, 0.6], size: [0.46, 0.27, 0.42], turn: [0, Math.PI / 2, Math.PI / 2] },
+    ];
+  }
   if (tool === "sword") {
     return [
       { shape: stone, color: 0xdfe9f2, at: [0, hand, 0.62], size: [0.09, 0.17, 1.1] },
@@ -385,8 +393,8 @@ export class AvatarModel {
   }
 
   /** Stands the figure at a place in a pose. `size` makes it bigger, so that it can be found on the map. */
-  place(x: number, z: number, heading: number, pose: Pose, size = 1): void {
-    this.root.position.set(x, 0, z);
+  place(x: number, z: number, heading: number, pose: Pose, size = 1, y = 0): void {
+    this.root.position.set(x, y, z);
     this.root.rotation.y = heading + pose.spin;
     this.root.scale.setScalar(SIZE * size);
     this.middle.position.y = MIDDLE + pose.lift;

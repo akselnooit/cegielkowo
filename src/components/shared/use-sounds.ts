@@ -8,7 +8,10 @@ const MUTED = "cegielkowo_muted";
 export function useSounds(): { sounds: GameSounds; muted: boolean; toggleMuted: () => void } {
   const [sounds] = useState(() => new GameSounds());
   const [muted, setMuted] = useState(() => readStored(MUTED) === true);
-  useEffect(() => () => sounds.dispose(), [sounds]);
+  useEffect(() => {
+    sounds.takeOver();
+    return () => sounds.dispose();
+  }, [sounds]);
   useEffect(() => {
     sounds.setMuted(muted);
     store(MUTED, muted);

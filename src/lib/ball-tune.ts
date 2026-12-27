@@ -21,13 +21,15 @@ const MELODY = [
 ];
 const CHORDS = ["C", "G", "Am", "F", "C", "G", "F", "C", "F", "G", "Em", "Am", "F", "G", "C", "G"] as const;
 
+export type Chord = "C" | "G" | "Am" | "F" | "Em" | "Dm";
 /** Each chord from its bass upwards. */
-const CHORD_NOTES: Record<(typeof CHORDS)[number], [string, string, string]> = {
+const CHORD_NOTES: Record<Chord, [string, string, string]> = {
   C: ["C3", "E4", "G4"],
   G: ["G2", "D4", "B4"],
   Am: ["A2", "E4", "C5"],
   F: ["F2", "C4", "A4"],
   Em: ["E2", "G4", "B4"],
+  Dm: ["D3", "F4", "A4"],
 };
 
 const STEPS: Record<string, number> = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
@@ -49,12 +51,25 @@ export interface Sound {
   pitch: number;
 }
 
+/** A piece of music that goes round and round. */
+export interface Score {
+  sounds: Sound[];
+  /** How long one round is. */
+  beats: number;
+  beatSeconds: number;
+}
+
 export const TUNE_BEATS = MELODY.length * 4;
 
 /** Everything that sounds in one round of the tune, in the order it begins. */
 export function tune(): Sound[] {
+  return played(MELODY, CHORDS);
+}
+
+/** Puts chords and a rhythm below a melody. Quiet music has no drums, and a bar without a chord is a rest. */
+export function played(melody: readonly string[], chords: readonly (Chord | null)[], isQuiet = false): Sound[] {
   const sounds: Sound[] = [];
-  MELODY.forEach((bar, number) => {
+  melody.forEach((bar, number) => {
     const start = number * 4;
     const notes = bar.split(" ");
     notes.forEach((note, i) => {
@@ -63,7 +78,14 @@ export function tune(): Sound[] {
       while (notes[i + length] === "-") length++;
       sounds.push({ voice: "melody", at: start + i / 2, length: length / 2, pitch: pitchOf(note) });
     });
-    const [bass, ...chord] = CHORD_NOTES[CHORDS[number]].map(pitchOf);
+    const name = chords[number];
+    if (!name) return;
+    const [bass, ...chord] = CHORD_NOTES[name].map(pitchOf);
+    if (isQuiet) {
+      sounds.push({ voice: "bass", at: start, length: 3.5, pitch: bass });
+      for (const pitch of chord) sounds.push({ voice: "chord", at: start + 0.5, length: 3, pitch });
+      return;
+    }
     for (const beat of [0, 1.5, 2, 3.5]) sounds.push({ voice: "bass", at: start + beat, length: 0.5, pitch: bass * (beat % 1 ? 2 : 1) });
     for (let beat = 0; beat < 4; beat++) {
       for (const pitch of chord) sounds.push({ voice: "chord", at: start + beat + 0.5, length: 0.35, pitch });

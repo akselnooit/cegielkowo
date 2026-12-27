@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ChevronsDown, Pickaxe } from "lucide-react";
 import { AttackButtons, LockedAttack } from "@/components/arena/attack-buttons";
 import { BoardButton, BoardSheet, BoardSide, useBoard } from "@/components/arena/board";
 import { BallNotice, BallSheet } from "@/components/ball/ball-notice";
@@ -58,10 +60,13 @@ type Open =
 
 /** A finished step is worth watching before the next question comes up. */
 const LAST_LOOK = 1_500;
+/** Milliseconds until it is dark in the mine. */
+const DARK = 420;
 
 /** The village of the player and the world around it: look around, build, and trade with others. */
 export function VillageView({ player, home: firstHome }: { player: Player; home: Home }) {
   const text = pl.game.village;
+  const router = useRouter();
   const { games, play, arrive, adopt } = useGames(player);
   const { wallet } = games;
   const { sounds, muted, toggleMuted } = useSounds();
@@ -82,6 +87,10 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   const [wins, setWins] = useState(0);
   const [isGhost, setIsGhost] = useState(false);
   const [ball, setBall] = useState<BallNews | null>(null);
+  /** The door of a mine is right beside the figure. */
+  const [atMine, setAtMine] = useState(false);
+  /** On the way down into the cave: first through the door, and then into the dark. */
+  const [descent, setDescent] = useState<"walking" | "dark" | null>(null);
   const board = useBoard(realm === "arena", wins);
   const busy = useRef(false);
   const clockGap = useRef(0);
@@ -158,6 +167,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
         // React keeps the value when it is the same, so this costs nothing while nothing changes.
         setLooking(scene.lookedAt());
         setInMarket(scene.inMarket);
+        setAtMine(scene.mineAhead() !== null);
       },
       afterFrame: () => {},
       end: () => {},
@@ -288,6 +298,8 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
     if (!finishedStep) return;
     // A finished step is worth watching, so the card makes way for it.
     setOpen(null);
+    // The lift in a new mine is worth another look at its card.
+    if (site.building === "mine" && floorOf(before) === 0) window.setTimeout(() => setOpen((now) => now ?? { what: "card", plot }), LAST_LOOK);
     const behind = realmBehind(site.building);
     if (behind && floorOf(before) === 0) window.setTimeout(() => setOpen({ what: "realm", realm: behind }), LAST_LOOK);
     // The server looks at the barracks of a hero when the line opens.
@@ -384,6 +396,23 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
     setWalking(true);
   }
 
+  /** Walks into the mine, where the lift is, and from there on down in the cave. */
+  function goDown() {
+    sounds.unlock();
+    sounds.play([{ type: "opened" }]);
+    setOpen(null);
+    setDescent("walking");
+    // What is needed below can come in while the figure walks.
+    void import("@/components/cave/cave-view");
+    sceneRef.current?.enterMine(home.name, home.look ?? randomLook(home.id), TOOLS[realm], () => {
+      setDescent("dark");
+      window.setTimeout(() => {
+        sounds.handOver();
+        router.push("/cave");
+      }, DARK);
+    });
+  }
+
   function jump(village: number) {
     setOpen(null);
     sceneRef.current?.jumpTo(village);
@@ -468,7 +497,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
         )}
       </div>
 
-      {walking && (
+      {walking && !descent && (
         <WalkControls
           place={place}
           onStick={push}
@@ -490,7 +519,23 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
         />
       )}
 
-      {!walking && (
+      {atMine && !descent && open === null && (
+        <button
+          type="button"
+          aria-label={pl.cave.goDown}
+          onClick={goDown}
+          className="absolute inset-x-0 mx-auto bottom-[calc(max(1rem,env(safe-area-inset-bottom))+13.5rem)] short:bottom-4 z-20 w-40 h-20 rounded-3xl bg-sage text-paper shadow-card inline-flex items-center justify-center gap-2 active:scale-95 transition-transform"
+        >
+          <Pickaxe className="w-11 h-11" />
+          <ChevronsDown className="w-11 h-11 animate-bounce" />
+        </button>
+      )}
+      <div
+        aria-hidden="true"
+        className={`absolute inset-0 z-40 bg-shade transition-opacity duration-300 pointer-events-none ${descent === "dark" ? "opacity-100" : "opacity-0"}`}
+      />
+
+      {!walking && !descent && (
         <>
           {/* The same by keyboard and screen reader, which cannot touch the picture. */}
           <ul className="sr-only">
@@ -531,7 +576,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
         </>
       )}
 
-      <WhoPlaysButton count={playing.count} onOpen={() => setOpen({ what: "players" })} />
+      {!descent && <WhoPlaysButton count={playing.count} onOpen={() => setOpen({ what: "players" })} />}
       <WhoPlaysList
         {...playing}
         own={home.id}
@@ -589,6 +634,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
           onCollect={() => void collect(open.plot)}
           onChange={() => setOpen({ what: "picker", plot: open.plot })}
           onEnter={() => setOpen({ what: "brickworks", plot: open.plot })}
+          onCave={goDown}
           onFindPartner={openMap}
           onRealm={(behind) => setOpen({ what: "realm", realm: behind })}
           onSell={() => setOpen({ what: "sell", plot: open.plot })}

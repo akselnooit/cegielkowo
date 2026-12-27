@@ -13,11 +13,11 @@ import { floorOf, fullPrice, type BuildingId } from "@/lib/village";
 const JUMPED = "cegielkowo_jumped";
 
 /** Seconds until the next jump. It is kept on the device, because the server counts as well. */
-export function secondsToJump(): number {
+export function secondsToJump(pause = JUMP_PAUSE): number {
   const at = readStored(JUMPED);
   // A clock that was put back must not lock anybody in.
-  const gone = typeof at === "number" ? Date.now() - at : JUMP_PAUSE;
-  return gone < 0 ? 0 : Math.max(0, Math.ceil((JUMP_PAUSE - gone) / 1000));
+  const gone = typeof at === "number" ? Date.now() - at : pause;
+  return gone < 0 ? 0 : Math.max(0, Math.ceil((pause - gone) / 1000));
 }
 
 export function rememberJump(): void {
@@ -25,15 +25,26 @@ export function rememberJump(): void {
 }
 
 /** The button for a jump, with the seconds until it is possible again. */
-export function JumpButton({ className, onOpen }: { className: string; onOpen: () => void }) {
-  const [left, setLeft] = useState(secondsToJump);
+export function JumpButton({
+  className,
+  onOpen,
+  title = pl.travel.title,
+  pause = JUMP_PAUSE,
+}: {
+  className: string;
+  onOpen: () => void;
+  title?: string;
+  /** Milliseconds between two jumps. */
+  pause?: number;
+}) {
+  const [left, setLeft] = useState(() => secondsToJump(pause));
   useEffect(() => {
-    const timer = window.setInterval(() => setLeft(secondsToJump()), 250);
+    const timer = window.setInterval(() => setLeft(secondsToJump(pause)), 250);
     return () => window.clearInterval(timer);
-  }, []);
-  const label = left > 0 ? `${pl.travel.wait} ${left}` : pl.travel.title;
+  }, [pause]);
+  const label = left > 0 ? `${pl.travel.wait} ${left}` : title;
   return (
-    <button type="button" aria-label={label} title={pl.travel.title} disabled={left > 0} onClick={onOpen} className={`${className} relative`}>
+    <button type="button" aria-label={label} title={title} disabled={left > 0} onClick={onOpen} className={`${className} relative`}>
       <Rocket className={`w-8 h-8 ${left > 0 ? "opacity-25" : "text-terracotta"}`} />
       {left > 0 && <span className="absolute inset-0 inline-flex items-center justify-center text-xl font-semibold tabular-nums">{left}</span>}
     </button>
