@@ -284,6 +284,32 @@ export class LabelLayer {
     ctx.fillText(String(missing), left + brick + size * 0.2 + text / 2, y + size * 0.04);
   }
 
+  /** A way from top to bottom with a light on it, for something that goes down. */
+  gauge(top: { x: number; y: number }, long: number, share: number): void {
+    const ctx = this.context;
+    const pill = (x: number, y: number, wide: number, tall: number, fill: string) => {
+      ctx.fillStyle = inked(fill);
+      ctx.beginPath();
+      ctx.roundRect(x - wide / 2, y, wide, tall, wide / 2);
+      ctx.fill();
+    };
+    pill(top.x, top.y, 18, long, "rgba(255, 255, 255, 0.9)");
+    pill(top.x, top.y + 5, 8, Math.max(8, (long - 10) * share), themed("#c15f3c", "#d6187f", "#2ec8bc"));
+    const at = top.y + 5 + (long - 10) * share;
+    pill(top.x, at - 13, 26, 26, "rgba(255, 255, 255, 1)");
+    pill(top.x, at - 9, 18, 18, "#f0b32e");
+  }
+
+  /** Covers everything, a little or completely. */
+  veil(tint: string, share: number): void {
+    if (share <= 0) return;
+    const ctx = this.context;
+    ctx.globalAlpha = Math.min(1, share);
+    ctx.fillStyle = tint;
+    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.globalAlpha = 1;
+  }
+
   /** A word that rises from a place in the scene and fades. */
   float(text: string, x: number, y: number, z: number, good: boolean): void {
     this.texts.push({ text, x, y, z, life: FLOAT_SECONDS, good });

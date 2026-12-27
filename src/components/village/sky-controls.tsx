@@ -91,7 +91,7 @@ export function SkyControls({
         )}
       </header>
 
-      <div className="absolute right-3 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+5.5rem)] z-10 flex flex-col gap-2">
+      <div className="absolute right-3 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+5.5rem)] short:right-[max(0.75rem,env(safe-area-inset-right))] short:bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 flex flex-col gap-2">
         <button
           type="button"
           aria-label={visitors > 0 ? `${pl.walk.visitors}: ${visitors}. ${pl.walk.enter}` : pl.walk.enter}
@@ -127,7 +127,7 @@ export function SkyControls({
             key={href}
             href={href}
             aria-label={title}
-            className="pointer-events-auto flex-1 max-w-36 h-16 rounded-2xl bg-sage text-paper inline-flex items-center justify-center hover:opacity-90 transition-opacity"
+            className="pointer-events-auto flex-1 max-w-36 short:max-w-28 h-16 rounded-2xl bg-sage text-paper inline-flex items-center justify-center hover:opacity-90 transition-opacity"
           >
             <Picture className="w-10 h-10" />
           </Link>

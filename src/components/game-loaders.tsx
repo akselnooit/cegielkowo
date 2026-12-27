@@ -28,3 +28,9 @@ export const VillageLoader = dynamic(
   () => import("@/components/village/village-view").then((module) => module.VillageView),
   { ssr: false }
 );
+
+/** It is dark in the lift until the film begins. */
+export const CaveLoader = dynamic(() => import("@/components/cave/cave-view").then((module) => module.CaveView), {
+  ssr: false,
+  loading: () => <div className="fixed inset-0 bg-shade" />,
+});

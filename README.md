@@ -32,6 +32,12 @@ village and trade with the villages of others.
   It starts at home and has to walk to the others, or jump there once in thirty seconds. Whoever is there at the
   same time can meet: wave, jump, do jumping jacks and somersaults, and send each other pictures. There is no text
   chat.
+- **Cave:** every gold mine has a lift. It rides down through the earth, with music and shaking, into a cave of
+  1000 x 1000 blocks under an artificial sun. It is one world for everybody: whoever walks there can dig and build,
+  and everybody sees it at once. Blocks are not endless. What is dug out goes into the own bag, more of them cost
+  bricks, and a block that somebody else takes away goes back to whoever has built it. A house and a fortress with
+  open gates stand there already; nobody can break them, nor the walls of the cave. Heroes fight there as they do
+  above, and whoever just builds never notices.
 - **Signing in:** with Telegram. The game keeps only the number of the account, no name and no picture.
 
 The players cannot read yet, so everything is a picture or a number. The words that are there are Polish and
@@ -70,6 +76,10 @@ npm test
   so a slow line never holds up a game.
 - **The server decides who is where and who was hit.** It follows every figure and does not believe anybody who is
   suddenly somewhere else, it counts life and points itself, and it tells everybody only what is meant for their realm.
+- **Only changes are kept.** Hills, trees and buildings of the cave are worked out from the place alone
+  (`src/lib/cave-ground.ts`), the same on every device and on the server. The database keeps the blocks somebody has
+  dug or built, and a device asks only for the part it can see. So the ground must stay as it is after a release: a
+  test holds its checksum.
 - **One plan, three styles.** Buildings, cars and landscapes are put together from a few shapes and paints. A style
   (`src/lib/themes.ts`, `src/components/theme`) brings other shapes and paints and some decoration, so everything
   that is added to the game has all three looks from the start.

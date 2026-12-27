@@ -6,6 +6,7 @@ import {
   ArrowRight,
   BrickWall,
   Check,
+  ChevronsDown,
   Coins,
   Eye,
   Handshake,
@@ -13,6 +14,7 @@ import {
   LogOut,
   Map as MapIcon,
   PawPrint,
+  Pickaxe,
   Play,
   RefreshCw,
   Star,
@@ -133,6 +135,7 @@ export function BuildingCard({
   onCollect,
   onChange,
   onEnter,
+  onCave,
   onFindPartner,
   onRealm,
   onSell,
@@ -148,6 +151,8 @@ export function BuildingCard({
   onCollect: () => void;
   onChange: () => void;
   onEnter: () => void;
+  /** Goes down into the cave. */
+  onCave: () => void;
   onFindPartner: () => void;
   /** Goes through the gate to another realm. */
   onRealm: (realm: OtherRealm) => void;
@@ -165,13 +170,16 @@ export function BuildingCard({
   return (
     <Sheet label={text.buildings[site.building]} onClose={onClose}>
       <div className={panelBody}>
-        <BuildingPicture id={site.building} className="mx-auto w-36 h-36 object-contain" />
-        <h2 className="text-2xl font-semibold text-ink">{text.buildings[site.building]}</h2>
-        <p className="flex justify-center gap-1" aria-label={`${text.steps}: ${floor}/${HIGHEST_FLOOR}`}>
-          {Array.from({ length: HIGHEST_FLOOR }, (_, i) => (
-            <Star key={i} className={`w-8 h-8 ${i < floor ? "fill-current text-brass" : "text-line-strong"}`} />
-          ))}
-        </p>
+        {/* Side by side on a phone that is held sideways, so that the buttons are in sight as well. */}
+        <div className="space-y-3 short:space-y-0 short:flex short:items-center short:justify-center short:gap-3 short:pr-12">
+          <BuildingPicture id={site.building} className="mx-auto short:mx-0 w-36 h-36 short:w-16 short:h-16 object-contain" />
+          <h2 className="text-2xl short:text-xl font-semibold text-ink">{text.buildings[site.building]}</h2>
+          <p className="flex justify-center gap-1" aria-label={`${text.steps}: ${floor}/${HIGHEST_FLOOR}`}>
+            {Array.from({ length: HIGHEST_FLOOR }, (_, i) => (
+              <Star key={i} className={`w-8 h-8 short:w-6 short:h-6 ${i < floor ? "fill-current text-brass" : "text-line-strong"}`} />
+            ))}
+          </p>
+        </div>
 
         {waiting > 0 && (
           <button
@@ -192,6 +200,12 @@ export function BuildingCard({
           >
             <Play className="w-9 h-9 fill-current" />
             <BrickWall className="w-8 h-8" />
+          </button>
+        )}
+        {site.building === "mine" && floor > 0 && (
+          <button type="button" aria-label={pl.cave.goDown} onClick={onCave} className={`${bigButton} h-20 bg-sage text-paper`}>
+            <Pickaxe className="w-11 h-11" />
+            <ChevronsDown className="w-11 h-11 animate-bounce" />
           </button>
         )}
         {realm && floor > 0 && (

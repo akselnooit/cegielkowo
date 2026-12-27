@@ -74,11 +74,36 @@ const SOUNDS = {
   storm: { tones: [...TUNE([1319, 988, 1175, 784, 988, 587], 0.11, 0.06), { from: 90, to: 60, length: 0.9, volume: 0.09, type: "sawtooth" }], gap: 0 },
   struck: { tones: [{ from: 240, to: 120, length: 0.1, volume: 0.11, type: "triangle" }], gap: 0.08 },
   jumped: { tones: [{ from: 330, to: 1500, length: 0.45, volume: 0.08 }, { from: 500, to: 2000, length: 0.45, volume: 0.04, delay: 0.08 }], gap: 0 },
+  dugSoft: { tones: [{ from: 190, to: 95, length: 0.09, volume: 0.13, type: "triangle" }], gap: 0.05 },
+  dugHard: {
+    tones: [
+      { from: 720, to: 260, length: 0.05, volume: 0.06, type: "square" },
+      { from: 240, to: 110, length: 0.1, volume: 0.12, type: "triangle" },
+    ],
+    gap: 0.05,
+  },
+  dugFine: { tones: TUNE([1319, 1760, 2093], 0.045, 0.06), gap: 0.05 },
+  placed: { tones: [{ from: 330, to: 210, length: 0.07, volume: 0.14, type: "triangle" }], gap: 0.03 },
+  clinked: { tones: [{ from: 1250, to: 980, length: 0.09, volume: 0.05 }], gap: 0.25 },
+  landed: { tones: [{ from: 130, to: 60, length: 0.12, volume: 0.14, type: "triangle" }], gap: 0.15 },
+  bounced: { tones: [{ from: 180, to: 760, length: 0.3, volume: 0.12, type: "triangle" }], gap: 0.1 },
+  splashed: { tones: [{ from: 900, to: 220, length: 0.22, volume: 0.07 }, { from: 500, to: 1100, length: 0.14, volume: 0.04, delay: 0.12 }], gap: 0.3 },
+  clanked: {
+    tones: [
+      { from: 340, to: 150, length: 0.16, volume: 0.09, type: "square" },
+      { from: 95, to: 45, length: 0.4, volume: 0.2, type: "triangle" },
+    ],
+    gap: 0.2,
+  },
+  arrived: { tones: [...TUNE([1047, 784], 0.28, 0.11), { from: 80, to: 38, length: 0.5, volume: 0.22, type: "triangle" }], gap: 0 },
   record: { tones: TUNE([784, 988, 1175, 1568], 0.08, 0.11), gap: 0 },
   finished: { tones: TUNE([523, 659, 784, 1047], 0.12, 0.11), gap: 0 },
 } satisfies Record<string, { tones: Tone[]; gap: number }>;
 
 type SoundId = keyof typeof SOUNDS;
+
+/** A phone allows sounds only after a touch. A page that opens without one gets the open context of the page before. */
+let handed: AudioContext | null = null;
 
 /** Short synthesised sounds, so the game ships no audio files. */
 export class GameSounds {
@@ -94,6 +119,18 @@ export class GameSounds {
     } catch {
       this.context = null;
     }
+  }
+
+  /** Leaves the sound switched on for the page that comes next. */
+  handOver(): void {
+    handed = this.context;
+    this.context = null;
+  }
+
+  /** Takes over what the page before has left, if it has left anything. */
+  takeOver(): void {
+    this.context ??= handed;
+    handed = null;
   }
 
   /** For music, which is played by the one who has it. Null as long as nobody has touched anything. */

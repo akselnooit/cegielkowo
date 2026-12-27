@@ -2,15 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Footprints, Music, Volume2, VolumeX } from "lucide-react";
-import { BallMusic } from "@/components/ball/ball-music";
 import { BallScene, dancersOf, type Dancer } from "@/components/ball/ball-scene";
 import { DANCE_ICONS } from "@/components/ball/dance-icons";
 import type { LiveLink } from "@/components/people/live-link";
 import { startGameLoop } from "@/components/shared/game-loop";
 import type { GameSounds } from "@/components/shared/game-sounds";
+import { TuneMusic } from "@/components/shared/tune-music";
 import { pl } from "@/i18n/pl";
 import type { Look } from "@/lib/avatar";
-import { DANCES, GOOD_BEAT, isDance, onBeat, type DanceId, type Dancers } from "@/lib/ball";
+import { BEAT_SECONDS, DANCES, GOOD_BEAT, isDance, onBeat, type DanceId, type Dancers } from "@/lib/ball";
+import { TUNE_BEATS, tune } from "@/lib/ball-tune";
 
 /** A ball as the server tells about it. */
 export interface BallNews {
@@ -49,7 +50,7 @@ export function BallView({
   const labelsRef = useRef<HTMLCanvasElement>(null);
   const beatRef = useRef<HTMLSpanElement>(null);
   const sceneRef = useRef<BallScene | null>(null);
-  const musicRef = useRef<BallMusic | null>(null);
+  const musicRef = useRef<TuneMusic | null>(null);
   const streak = useRef(0);
   const [failed, setFailed] = useState(false);
   const live = useRef({ since: ball.since, dancers: [] as Dancer[] });
@@ -82,7 +83,7 @@ export function BallView({
         const seconds = Math.max(0, (performance.now() - live.current.since) / 1000);
         scene.draw(live.current.dancers, link.me, seconds, dt);
         if (!musicRef.current && sounds.audio) {
-          musicRef.current = new BallMusic(sounds.audio);
+          musicRef.current = new TuneMusic(sounds.audio, { sounds: tune(), beats: TUNE_BEATS, beatSeconds: BEAT_SECONDS });
           musicRef.current.setMuted(sounds.isMuted);
         }
         musicRef.current?.play(seconds);

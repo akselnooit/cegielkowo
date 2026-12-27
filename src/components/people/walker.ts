@@ -54,9 +54,21 @@ export class Walker {
   }
 
   move(dt: number, obstacles: readonly Obstacle[]): void {
+    this.steer(dt, WALK_SPEED);
+    if (this.speed > 0) {
+      const way = this.speed * dt;
+      const at = walked(this, Math.sin(this.heading) * way, Math.cos(this.heading) * way, obstacles);
+      this.x = at.x;
+      this.z = at.z;
+    }
+    this.passTime(dt);
+  }
+
+  /** Turns to where the finger pushes, and gets faster or slower. */
+  protected steer(dt: number, fastest: number): void {
     const push = this.stick ? Math.min(1, Math.hypot(this.stick.x, this.stick.y)) : 0;
     if (push > 0 && this.act && !canWalkDuring(this.act.id)) this.act = null;
-    this.speed += (push * WALK_SPEED - this.speed) * Math.min(1, dt * 9);
+    this.speed += (push * fastest - this.speed) * Math.min(1, dt * 9);
     if (this.speed < 0.02) this.speed = 0;
     if (this.stick && push > 0) {
       const goal = this.turn - Math.atan2(this.stick.x, this.stick.y);
@@ -64,12 +76,10 @@ export class Walker {
       // The camera comes round behind the figure. Whoever walks towards it is simply walking towards it.
       this.turn += Math.sin(turnBetween(this.turn, this.heading)) * 1.7 * push * dt;
     }
-    if (this.speed > 0) {
-      const way = this.speed * dt;
-      const at = walked(this, Math.sin(this.heading) * way, Math.cos(this.heading) * way, obstacles);
-      this.x = at.x;
-      this.z = at.z;
-    }
+  }
+
+  /** Whatever the figure does or shows comes to its end by itself. */
+  protected passTime(dt: number): void {
     if (this.act && (this.act.seconds += dt) >= ACT_SECONDS[this.act.id]) this.act = null;
     if (this.emote && (this.emote.seconds += dt) >= EMOTE_SECONDS) this.emote = null;
   }

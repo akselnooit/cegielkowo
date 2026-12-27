@@ -3,6 +3,8 @@
 import { EMOTES, isAct, type ActId } from "@/lib/avatar-moves";
 import type { Look } from "@/lib/avatar";
 import { isDance, type DanceId, type Dancers } from "@/lib/ball";
+import { CAVE_HEIGHT, CAVE_SIDE } from "@/lib/cave-grid";
+import type { Kit } from "@/lib/cave-kit";
 import { isAttack, type AttackId, type Health } from "@/lib/duel";
 import type { TogetherGame } from "@/lib/together";
 import { fieldsOf, isCount } from "@/lib/values";
@@ -13,6 +15,8 @@ export interface Step {
   z: number;
   heading: number;
   speed: number;
+  /** The height of the feet. Only in the cave, everywhere else one walks on the ground. */
+  y?: number;
 }
 
 /** Somebody on foot in the world. Others learn the name of the village and nothing about the person. */
@@ -34,8 +38,8 @@ export interface Present {
   village: number;
   name: string;
   look: Look;
-  /** On foot in the world, looking at it from above, or in a game. */
-  doing: "walking" | "looking" | TogetherGame;
+  /** On foot in the world, looking at it from above, down in the cave, or in a game. */
+  doing: "walking" | "looking" | "cave" | TogetherGame;
   /** The number of the figure for those on foot. */
   who: number | null;
   /** As for `Person`. */
@@ -65,7 +69,11 @@ export type LiveMessage =
   | { type: "attack"; who: number; attack: AttackId; hits: Hit[] }
   | { type: "won"; points: number }
   /** Who is at the ball, for everybody who is there, and how many milliseconds the music has been playing. */
-  | { type: "ball"; dancers: Dancers; playing: number };
+  | { type: "ball"; dancers: Dancers; playing: number }
+  /** Only in the cave: what somebody has dug or built. Later versions count more than earlier ones. */
+  | { type: "edits"; who: number; version: number; edits: [place: number, block: number][] }
+  /** Somebody else has taken away what the player had built, and the blocks are back in the bag. */
+  | { type: "kit"; version: number; kit: Kit };
 
 export type LiveWord =
   | { step: Step }
@@ -94,4 +102,14 @@ export function parseWord(value: unknown): LiveWord | null {
   if (!numbers.every((number) => typeof number === "number" && Math.abs(number) < EDGE_OF_THE_WORLD)) return null;
   const [px, pz, turn, pace] = (numbers as number[]).map(rounded);
   return { step: { x: px, z: pz, heading: turn, speed: Math.min(10, Math.max(0, pace)) } };
+}
+
+/** The same for somebody in the cave, where every step has a height and has to be between the walls. */
+export function parseCaveWord(value: unknown): LiveWord | null {
+  const word = parseWord(value);
+  if (!word || !("step" in word)) return word;
+  const { x, z } = word.step;
+  const { y } = fieldsOf(fieldsOf(value).step);
+  if (typeof y !== "number" || !(y >= 0 && y <= CAVE_HEIGHT) || x < 0 || x > CAVE_SIDE || z < 0 || z > CAVE_SIDE) return null;
+  return { step: { ...word.step, y: rounded(y) } };
 }

@@ -6,10 +6,13 @@ import { pl } from "@/i18n/pl";
 /** A sheet at the bottom, so that the world stays in sight; a touch beside it closes it. */
 export function Sheet({
   label,
+  isWide = false,
   onClose,
   children,
 }: {
   label: string;
+  /** For many things side by side: on a phone that is held sideways it takes most of the width. */
+  isWide?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }) {
@@ -20,7 +23,9 @@ export function Sheet({
         role="dialog"
         aria-label={label}
         onKeyDown={(event) => event.key === "Escape" && onClose()}
-        className="relative w-full max-w-md max-h-[78%] flex flex-col rounded-t-2xl sm:rounded-2xl bg-paper border border-line"
+        className={`relative w-full max-w-md max-h-[78%] short:max-h-[94%] flex flex-col rounded-t-2xl sm:rounded-2xl bg-paper border border-line ${
+          isWide ? "short:max-w-[44rem]" : ""
+        }`}
       >
         <button
           type="button"
