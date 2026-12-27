@@ -42,6 +42,8 @@ const PLANS = {
   /** These two open another realm, see `realms.ts`. */
   palace: { first: 100, single: true },
   barracks: { first: 100, single: true },
+  /** Behind this one is the ski jump in Malinka, for everybody from 13 years on. */
+  range: { first: 100, single: true },
   castle: { first: 132 },
 } as const satisfies Record<string, BuildingPlan>;
 

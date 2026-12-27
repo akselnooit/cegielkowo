@@ -1,0 +1,1 @@
+ALTER TABLE "players" ADD COLUMN "malinka" jsonb DEFAULT '{}'::jsonb NOT NULL;

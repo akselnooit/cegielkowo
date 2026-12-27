@@ -1,6 +1,6 @@
-import { CAR_PAINTS, SNAKE_PAINTS, SQUAD_PAINTS } from "@/components/skins/skin-paints";
+import { CAR_PAINTS, LAUNCHER_PAINTS, SNAKE_PAINTS, SQUAD_PAINTS } from "@/components/skins/skin-paints";
 import { PAINTS, type Hue } from "@/components/village/building-parts";
-import type { CarSkin, SkinId, SnakeSkin, SquadSkin } from "@/lib/skins";
+import type { CarSkin, LauncherSkin, SkinId, SnakeSkin, SquadSkin } from "@/lib/skins";
 
 const css = (hex: number) => `#${hex.toString(16).padStart(6, "0")}`;
 const hueOf = (hue: Hue) => `#${PAINTS[hue].getHexString()}`;
@@ -92,6 +92,28 @@ function SquadPicture({ skin }: { skin: SquadSkin }) {
   });
 }
 
+function LauncherPicture({ skin }: { skin: LauncherSkin }) {
+  const { colors, trim, isStriped } = LAUNCHER_PAINTS[skin];
+  const parts = isStriped ? 9 : 3;
+  const wide = 42 / parts;
+  return (
+    <>
+      <path d="M4 15h16v7l-12 9H4z" fill={css(colors[0])} {...EDGE} />
+      <path d="M27 26h8l-3 11h-8z" fill={DARK} />
+      <circle cx="37" cy="9" r="8" fill="#ffffff" {...EDGE} />
+      <circle cx="35" cy="8" r="3" fill="#dcebf7" />
+      {Array.from({ length: parts }, (_, i) => (
+        <rect key={i} x={18 + i * wide} y="14" width={wide + 0.3} height="12" fill={css(colors[i % colors.length])} />
+      ))}
+      <rect x="18" y="14" width="42" height="12" rx="2" fill="none" {...EDGE} />
+      <rect x="60" y="16.500" width="17" height="7" rx="1.500" fill={css(colors[1 % colors.length])} {...EDGE} />
+      <rect x="74" y="14.500" width="6" height="11" rx="1.500" fill={css(trim)} {...EDGE} />
+      <rect x="47" y="25" width="6" height="10" rx="1.500" fill={css(trim)} />
+      <circle cx="82" cy="20" r="2" fill="#ffffff" {...EDGE} />
+    </>
+  );
+}
+
 /** A small picture of something that can be bought. */
 export function SkinPicture({ skin, className }: { skin: SkinId; className?: string }) {
   return (
@@ -99,6 +121,7 @@ export function SkinPicture({ skin, className }: { skin: SkinId; className?: str
       {skin.startsWith("snake-") && <SnakePicture skin={skin as SnakeSkin} />}
       {skin.startsWith("car-") && <CarPicture skin={skin as CarSkin} />}
       {skin.startsWith("squad-") && <SquadPicture skin={skin as SquadSkin} />}
+      {skin.startsWith("launcher-") && <LauncherPicture skin={skin as LauncherSkin} />}
     </svg>
   );
 }

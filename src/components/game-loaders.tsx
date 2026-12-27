@@ -34,3 +34,9 @@ export const CaveLoader = dynamic(() => import("@/components/cave/cave-view").th
   ssr: false,
   loading: () => <div className="fixed inset-0 bg-shade" />,
 });
+
+/** It is white in front of the ski jump until the snow is there. */
+export const MalinkaLoader = dynamic(() => import("@/components/malinka/malinka-view").then((module) => module.MalinkaView), {
+  ssr: false,
+  loading: () => <div className="fixed inset-0 bg-white" />,
+});

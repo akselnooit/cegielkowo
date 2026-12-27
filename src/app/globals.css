@@ -120,3 +120,44 @@
   height: 0;
   animation: refill linear;
 }
+
+/** Snow in front of the ski jump, before one is there. */
+@keyframes snowfall {
+  from {
+    transform: translate3d(0, -4vh, 0);
+  }
+  to {
+    transform: translate3d(5vw, 104vh, 0);
+  }
+}
+.snowflake {
+  animation: snowfall linear infinite;
+}
+
+/** Something that has just happened: it comes in quickly, stays for a moment and goes. */
+@keyframes banner {
+  0% {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.94);
+  }
+  7%,
+  88% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+}
+.banner {
+  animation: banner ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .snowflake {
+    display: none;
+  }
+  .banner {
+    animation-timing-function: step-end;
+  }
+}

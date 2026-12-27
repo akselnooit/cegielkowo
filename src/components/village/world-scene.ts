@@ -8,7 +8,7 @@ import { LabelLayer, Sparks, type ScreenPoint } from "@/components/shared/effect
 import { PartBatch } from "@/components/shared/part-batch";
 import { color, hue, themed } from "@/components/theme/theme";
 import { MapBuildings } from "@/components/village/map-buildings";
-import { MineWalk, frontOf, isNearDoor, mineDoor } from "@/components/village/mine-walk";
+import { DOOR_IDS, DoorWalk, doorOf, frontOf, isNearDoor, type DoorId } from "@/components/village/door-walk";
 import { villageObstacles } from "@/components/village/obstacles";
 import { Sky } from "@/components/village/sky";
 import { PetShapes } from "@/components/village/village-pets";
@@ -100,6 +100,7 @@ const THOUGHTS: Record<BuildingId, string> = {
   tower: "🔭",
   palace: "🎶",
   barracks: "🛡️",
+  range: "🎯",
   castle: "👑",
 };
 
@@ -172,8 +173,8 @@ export class WorldScene {
   private readonly strikes: StrikeShow;
   /** Where the figure was when the player began to look from above. */
   private left: Step | null = null;
-  /** The figure is on its way into a mine and does not listen to anybody. */
-  private mineWalk: MineWalk | null = null;
+  /** The figure is on its way through a door and does not listen to anybody. */
+  private doorWalk: DoorWalk | null = null;
   /**
    * For a princess on foot: the villages of the other princesses. An arrow points to the closest one who is
    * on foot, or else to the closest of these villages. Null when nobody is looked for.
@@ -349,25 +350,29 @@ export class WorldScene {
     this.sky.show(true);
   }
 
-  /** The door of the mine right beside the figure, or null. */
-  mineAhead(): Point | null {
+  private doorBeside(building: DoorId): Point | null {
     const { walker } = this;
     const settlement = walker && this.byCell.get(keyOf(cellAt(walker)));
-    const door = settlement ? mineDoor(settlement.village, settlement.middle) : null;
+    const door = settlement ? doorOf(building, settlement.village, settlement.middle) : null;
     return walker && door && isNearDoor(walker, door) ? door : null;
   }
 
-  /** The figure walks into the mine beside it, or into the one at home for somebody who looks from above. */
-  enterMine(name: string, look: Look, tool: Tool | null, onInside: () => void): void {
-    const door = this.mineAhead() ?? (this.home && mineDoor(this.home.village, this.ownMiddle));
-    if (!door || this.mineWalk) return;
+  /** The building right beside the figure that leads to another place, or null. */
+  doorAhead(): DoorId | null {
+    return DOOR_IDS.find((building) => this.doorBeside(building) !== null) ?? null;
+  }
+
+  /** The figure walks through the door beside it, or through the one at home for somebody who looks from above. */
+  enter(building: DoorId, name: string, look: Look, tool: Tool | null, onInside: () => void): void {
+    const door = this.doorBeside(building) ?? (this.home && doorOf(building, this.home.village, this.ownMiddle));
+    if (!door || this.doorWalk) return;
     const isSudden = this.walker === null;
     if (isSudden) {
       this.walker = new Walker(frontOf(door), name, look);
       this.walker.tool = tool;
       this.sky.show(true);
     }
-    this.mineWalk = new MineWalk(door, onInside, isSudden);
+    this.doorWalk = new DoorWalk(door, onInside, isSudden);
   }
 
   /** Every village the figure can jump to, its own first and then the closest. */
@@ -454,7 +459,7 @@ export class WorldScene {
 
   private walk(walker: Walker, dt: number): void {
     const walls = this.wallsAround(walker);
-    if (this.mineWalk) this.mineWalk.move(walker, dt);
+    if (this.doorWalk) this.doorWalk.move(walker, dt);
     else walker.move(dt, walls);
     const { height, slope, most } = WorldCamera.behind;
     const sight = clearSight(walker, walker.turn + Math.PI, height, slope, most, walls);

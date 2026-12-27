@@ -1,6 +1,6 @@
 import { dye, themed } from "@/components/theme/theme";
 import type { Hue } from "@/components/village/building-parts";
-import type { CarSkin, SnakeSkin, SquadSkin } from "@/lib/skins";
+import type { CarSkin, LauncherSkin, SnakeSkin, SquadSkin } from "@/lib/skins";
 
 /**
  * The colours of everything that can be bought, for the games and for the pictures in the shop. What
@@ -77,4 +77,24 @@ export const SQUAD_PAINTS: Record<SquadSkin, readonly SquadPaint[]> = {
   })),
   "squad-knight": [{ helmet: dye(0xdfe5ea), tunic: dye(0x7a6fd0), boots: dye(0x8d9aa3) }],
   "squad-gold": [{ helmet: dye(0xffe08a), tunic: dye(0xf0b32e), boots: dye(0xb07f2e) }],
+};
+
+export interface LauncherPaint {
+  /** They take turns along the launcher. */
+  colors: readonly number[];
+  /** Rings, sights and everything small. */
+  trim: number;
+  /** Whether the colours change often, as stripes do. */
+  isStriped?: boolean;
+}
+
+export const LAUNCHER_PAINTS: Record<LauncherSkin, LauncherPaint> = {
+  "launcher-classic": { colors: themed([0xf2f5f8, 0xc3ced9], [0xffffff, 0xffc4e0], [0x8793a3, 0x5d6f84]), trim: themed(0x3f7fc0, 0xff4fa3, 0xd3ae62) },
+  "launcher-highland": { colors: [0xf3e2c0, 0xd23a34, 0x23211f, 0xd23a34].map(dye), trim: dye(0x2f8f57), isStriped: true },
+  "launcher-ice": { colors: [0x7fd2f2, 0xdaf5ff].map(dye), trim: dye(0x2c7fc0) },
+  "launcher-tiger": { colors: [0xf28c1e, 0x2a2118].map(dye), trim: dye(0xfff1d6), isStriped: true },
+  "launcher-raspberry": { colors: [0xd92f6b, 0xff8fb4].map(dye), trim: dye(0x4fae6b), isStriped: true },
+  "launcher-night": { colors: [0x232a63, 0x3d47a0].map(dye), trim: dye(0xffe9a8) },
+  "launcher-eagle": { colors: [0xffffff, 0xd9443f].map(dye), trim: dye(0xf0b32e) },
+  "launcher-gold": { colors: [0xf0b32e, 0xffe08a].map(dye), trim: dye(0xffffff) },
 };

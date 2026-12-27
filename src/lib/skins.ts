@@ -1,5 +1,5 @@
 /**
- * How things look that belong to a player: the snake, the car, the soldiers and the special hats. Gold buys
+ * How things look that belong to a player: the snake, the car, the soldiers, the snow launcher and the special hats. Gold buys
  * them, and they are only for show: nobody plays better with them, and nobody has to have them.
  */
 
@@ -11,6 +11,7 @@ const SKINS = {
   snake: ["classic", "candy", "ocean", "bee", "dragon", "rainbow", "galaxy", "gold"],
   car: ["classic", "ladybird", "taxi", "police", "fire", "unicorn", "rocket", "gold"],
   squad: ["classic", "forest", "ocean", "candy", "ninja", "rainbow", "knight", "gold"],
+  launcher: ["classic", "highland", "ice", "tiger", "raspberry", "night", "eagle", "gold"],
   hat: BOUGHT_HATS,
 } as const;
 
@@ -20,6 +21,7 @@ export type SkinId = { [Kind in SkinKind]: `${Kind}-${NameOf<Kind>}` }[SkinKind]
 export type SnakeSkin = `snake-${NameOf<"snake">}`;
 export type CarSkin = `car-${NameOf<"car">}`;
 export type SquadSkin = `squad-${NameOf<"squad">}`;
+export type LauncherSkin = `launcher-${NameOf<"launcher">}`;
 /** Everything but the hats, which belong to the look of the figure. */
 export type WearableKind = Exclude<SkinKind, "hat">;
 
@@ -28,6 +30,7 @@ export interface Worn {
   snake: SnakeSkin;
   car: CarSkin;
   squad: SquadSkin;
+  launcher: LauncherSkin;
 }
 
 export interface Closet {
@@ -36,7 +39,7 @@ export interface Closet {
   worn: Worn;
 }
 
-export const FIRST_WORN: Worn = { snake: "snake-classic", car: "car-classic", squad: "squad-classic" };
+export const FIRST_WORN: Worn = { snake: "snake-classic", car: "car-classic", squad: "squad-classic", launcher: "launcher-classic" };
 export const FIRST_CLOSET: Closet = { owned: [], worn: FIRST_WORN };
 
 /** Gold, from the plainest to the finest. The first ones take a few rounds, the last ones an evening or two. */

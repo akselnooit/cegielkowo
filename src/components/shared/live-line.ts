@@ -1,3 +1,6 @@
+/** What a line says about itself that the browser has given up. */
+const CLOSED = 2;
+
 /**
  * A line to the server that stays open: messages come in as a stream of events, and words go out as small
  * requests with the key of the seat.
@@ -12,6 +15,8 @@ export abstract class LiveLine<Message> {
   protected abstract hear(message: Message): void;
   /** Forgets everybody: the line is closed, or it is opened anew. */
   protected abstract forget(): void;
+  /** The line has broken. `isOver` tells that the browser does not try again, because the server has said no. */
+  protected broke?(isOver: boolean): void;
 
   protected get isSeated(): boolean {
     return this.seat !== null;
@@ -33,8 +38,10 @@ export abstract class LiveLine<Message> {
     this.source = new EventSource(this.path);
     this.source.onmessage = (event) => this.hear(JSON.parse(event.data) as Message);
     this.source.onerror = () => {
+      const isOver = this.source?.readyState === CLOSED;
       this.seat = null;
       this.forget();
+      this.broke?.(isOver);
     };
   }
 
