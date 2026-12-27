@@ -30,8 +30,26 @@ export const POWER_SECONDS: Record<PowerId, number> = {
 };
 
 const PLAYER_SPEED = 6.6;
-const BOSS_SPEED = 4.7;
-const BOSS_FLIGHT_SPEED = 8;
+/** How far from the middle the boss crawls: outside of the hedge, where nobody can meet it. */
+export const BOSS_PATH = FIELD + 4;
+const PATH_CORNER = 7;
+const PATH_STRAIGHT = (BOSS_PATH - PATH_CORNER) * 2;
+const PATH_SIDE = PATH_STRAIGHT + (PATH_CORNER * Math.PI) / 2;
+const PATH_LENGTH = PATH_SIDE * 4;
+/** The trail of the boss has a place at least this often. */
+const TRAIL_STEP = 0.4;
+/** It turns round into a second lane further out, so that it never crawls over itself. */
+const LANE = 3.4;
+const BOSS_SPEED = 24;
+/** Beside the player it takes its time, so that both can have a good look at each other. */
+const BOSS_STROLL = 5;
+const BOSS_PUSH = 12;
+/** How far it strolls past the player before it turns round. */
+const STROLL = 8;
+/** Seconds until it looks again on which side the player is. */
+const BOSS_LOOK = 1;
+/** The camera sees further to the far side, so the boss likes to be there. */
+const FAR_SIDE_BONUS = 8;
 const MAGNET_REACH = 9;
 const FOOD_COUNT = 42;
 const MAX_LINKS = 70;
@@ -39,9 +57,18 @@ const MAX_LINKS = 70;
 export const LIVES = 3;
 const SMALLEST_START = 5;
 const SAFE_HATCHING = 3;
-const BOSS_REST = 1.7;
 const ROCK_REFILL = 14;
+/** The first bosses are so small that rivals below them would be no danger at all. */
+const SMALLEST_RIVAL_LIMIT = 20;
 const RIVAL_RETURN = 4;
+
+/** The duel: both look at each other, rush together, and the bigger one eats the other. */
+const DUEL_GAP = 5.5;
+/** No further from the middle than this does the winner follow a long snake. */
+const DUEL_EDGE = FIELD - 4;
+const FACING_SECONDS = 1.8;
+const RUSH = 26;
+const EATING_SECONDS = 1.6;
 
 export interface Point {
   x: number;
@@ -61,9 +88,31 @@ export interface Snake {
   thinking: number;
   /** Seconds it has been after the player; it loses interest after a while. */
   chasing: number;
-  hearts: number;
-  /** Seconds after a bite in which the boss runs and cannot be bitten again. */
-  resting: number;
+}
+
+/** The boss on its way around the meadow. */
+export interface Prowl {
+  /** How far along the way it is, see `pathPlace`. */
+  way: number;
+  speed: number;
+  direction: 1 | -1;
+  /** How far outside of the way, for turning round. */
+  lane: number;
+  /** The place on the way that is closest to the player. */
+  goal: number;
+  /** Where the head has been, the latest place first: the body goes the same way. */
+  trail: Point[];
+}
+
+export interface Duel {
+  phase: "facing" | "rushing" | "eating" | "over";
+  /** Seconds since this phase began. */
+  time: number;
+  won: boolean;
+  /** What the player brought to the duel; it counts for the round, whatever is left of the snake. */
+  points: number;
+  /** Links of the loser when the eating began. */
+  links: number;
 }
 
 export interface Food extends Point {
@@ -86,8 +135,12 @@ export type SnakeEvent =
   | { type: "swallowed"; at: Point; snake: Snake; gain: number }
   | { type: "cut"; at: Point; snake: Snake }
   | { type: "hatched"; at: Point }
+  /** The time is up, and the two stand face to face. */
   | { type: "bossCame"; at: Point }
-  | { type: "bitten"; at: Point; hearts: number }
+  | { type: "clashed"; at: Point }
+  | { type: "munch"; at: Point; snake: Snake }
+  /** Nobody stays eaten: a small snake hops out again. */
+  | { type: "popped"; at: Point }
   | { type: "won" }
   | { type: "lost" };
 
@@ -97,14 +150,16 @@ export interface SnakeState {
   time: number;
   player: Snake;
   rivals: Snake[];
-  boss: Snake | null;
+  /** It crawls around the meadow until the time is up. */
+  boss: Snake;
+  prowl: Prowl;
+  duel: Duel | null;
   upgrades: SnakeUpgrades;
   lives: number;
   /** Until this time nobody can eat the player: right after hatching. */
   safeUntil: number;
-  /** Points the player needs before the boss can be bitten. */
+  /** The points of the boss. Whoever has as many when the time is up eats it. */
   bossNeeds: number;
-  bossHearts: number;
   foods: Food[];
   rocks: Rock[];
   held: Record<PowerId, number>;
@@ -134,21 +189,28 @@ function rivalSpeed(level: number): number {
   return Math.min(5.6, 4.2 + level * 0.12);
 }
 
-/** One heart more in every round. */
-export function bossHearts(level: number): number {
-  return 2 + level;
+/** Ten more on every level: easy to count for children, and about what the upgrades of a level bring. */
+export function pointsForBoss(level: number): number {
+  return level * 10;
 }
 
-export function pointsForBoss(level: number): number {
-  return 60 + level * 8;
+/** Whether a snake with so many points eats the boss of a level. */
+export function beatsBoss(level: number, points: number): boolean {
+  return points >= pointsForBoss(level);
 }
 
 export function linkCount(points: number): number {
   return Math.min(MAX_LINKS, 3 + points);
 }
 
+/** The boss grows longer and thicker with every level. */
+export function bossLinks(points: number): number {
+  return Math.min(60, 14 + Math.round(points * 0.3));
+}
+
 export function snakeRadius(snake: Pick<Snake, "points" | "kind">): number {
-  return snake.kind === "boss" ? 1.05 : 0.42 + Math.min(0.4, snake.points * 0.005);
+  if (snake.kind === "boss") return 0.85 + (0.85 * snake.points) / (snake.points + 100);
+  return 0.42 + Math.min(0.4, snake.points * 0.005);
 }
 
 export function distance(a: Point, b: Point): number {
@@ -187,11 +249,9 @@ function createSnake(state: SnakeState, kind: Snake["kind"], points: number, at:
     goal: heading,
     thinking: 0,
     chasing: 0,
-    hearts: 0,
-    resting: 0,
   };
   const gap = snakeRadius(snake) * 1.05;
-  const count = kind === "boss" ? 26 : linkCount(points);
+  const count = kind === "boss" ? bossLinks(points) : linkCount(points);
   for (let i = 0; i < count; i++) {
     snake.links.push({
       x: at.x - Math.cos(heading) * gap * i,
@@ -253,9 +313,9 @@ function placeRocks(state: SnakeState, random: () => number): void {
   }
 }
 
-/** Rivals stop growing a little below what the boss takes, so the player can outgrow them all. */
+/** Rivals stop growing a little below the boss, so the player can outgrow them all. */
 function rivalLimit(state: SnakeState): number {
-  return Math.round(state.bossNeeds * 0.85);
+  return Math.max(SMALLEST_RIVAL_LIMIT, Math.round(state.bossNeeds * 0.85));
 }
 
 function addRival(state: SnakeState): void {
@@ -275,12 +335,11 @@ export function createRound({ level, seed, upgrades = NO_SNAKE_UPGRADES, course,
     status: "playing",
     time: 0,
     rivals: [],
-    boss: null,
+    duel: null,
     upgrades,
     lives: LIVES,
     safeUntil: SAFE_HATCHING,
     bossNeeds: pointsForBoss(level),
-    bossHearts: bossHearts(level),
     foods: [],
     rocks: [],
     held: noPowers(),
@@ -289,10 +348,12 @@ export function createRound({ level, seed, upgrades = NO_SNAKE_UPGRADES, course,
     nextId: 1,
     random: createRandom(seed),
     pending: [],
-  } as Omit<SnakeState, "player"> as SnakeState;
+  } as Omit<SnakeState, "player" | "boss" | "prowl"> as SnakeState;
   const points = SMALLEST_START + extraStartPoints(upgrades.start);
   state.player = createSnake(state, "player", points, { x: STARTS[place] ?? 0, z: 0 });
   state.player.heading = state.player.goal = -Math.PI / 2;
+  state.boss = createSnake(state, "boss", state.bossNeeds, { x: 0, z: 0 });
+  state.prowl = startProwl(state.boss);
   placeRocks(state, course === undefined ? state.random : createRandom(course));
   for (let i = 0; i < FOOD_COUNT; i++) addFood(state);
   for (let i = 0; i < 6 + Math.min(level, 3); i++) addRival(state);
@@ -312,7 +373,7 @@ export function swapPartner(state: SnakeState): Snake | null {
 }
 
 export function canUsePower(state: SnakeState, power: PowerId): boolean {
-  if (state.status !== "playing" || state.held[power] === 0 || state.active[power] > 0) return false;
+  if (state.status !== "playing" || state.duel || state.held[power] === 0 || state.active[power] > 0) return false;
   return power !== "swap" || swapPartner(state) !== null;
 }
 
@@ -447,33 +508,185 @@ export function isSafe(state: SnakeState): boolean {
   return state.time < state.safeUntil || state.active.pierce > 0;
 }
 
-/** Whether the player has what it takes to bite the boss. */
+/** Whether the player has what it takes to eat the boss. */
 export function readyForBoss(state: SnakeState): boolean {
-  return state.player.points >= state.bossNeeds;
+  return beatsBoss(state.level, finalPoints(state));
 }
 
-function moveBoss(state: SnakeState, boss: Snake, dt: number): void {
-  boss.resting = Math.max(0, boss.resting - dt);
-  boss.thinking -= dt;
-  const head = headOf(boss);
-  const player = headOf(state.player);
-  if (boss.thinking <= 0) {
-    boss.thinking = 0.35;
-    if (boss.resting > 0) {
-      const away = headingTo(player, head);
-      const wall = Math.max(Math.abs(head.x), Math.abs(head.z)) > FIELD - 5;
-      boss.goal = wall ? headingTo(head, { x: 0, z: 0 }) : away;
-    } else if (readyForBoss(state)) {
-      boss.goal += between(state, -0.9, 0.9);
-      if (Math.max(Math.abs(head.x), Math.abs(head.z)) > FIELD - 5) boss.goal = headingTo(head, { x: 0, z: 0 });
-    } else {
-      // It comes for the player, but takes a breath now and then.
-      boss.goal =
-        Math.floor(state.time) % 9 < 6 ? headingTo(head, player) : headingTo(player, head);
+/**
+ * A place on the way around the meadow, a square with round corners, and the direction there. It starts at
+ * the far left corner and goes to the right along the far side first.
+ */
+export function pathPlace(way: number): Point & { heading: number } {
+  const along = ((way % PATH_LENGTH) + PATH_LENGTH) % PATH_LENGTH;
+  const turns = Math.floor(along / PATH_SIDE);
+  const rest = along - turns * PATH_SIDE;
+  const angle = Math.max(0, rest - PATH_STRAIGHT) / PATH_CORNER;
+  const x = -BOSS_PATH + PATH_CORNER + Math.min(rest, PATH_STRAIGHT) + Math.sin(angle) * PATH_CORNER;
+  const z = -BOSS_PATH + (1 - Math.cos(angle)) * PATH_CORNER;
+  const [cos, sin] = [[1, 0], [0, 1], [-1, 0], [0, -1]][turns];
+  return { x: x * cos - z * sin, z: x * sin + z * cos, heading: angle + (turns * Math.PI) / 2 };
+}
+
+/** The place on the way around that is closest to somebody on the meadow. */
+function wayBeside({ x, z }: Point): number {
+  const gaps = [FIELD + z - FAR_SIDE_BONUS, FIELD - x, FIELD - z, FIELD + x];
+  const side = gaps.indexOf(Math.min(...gaps));
+  const along = [x, z, -x, -z][side] + PATH_STRAIGHT / 2;
+  return side * PATH_SIDE + Math.min(PATH_STRAIGHT, Math.max(0, along));
+}
+
+/** Where the boss is, winding from side to side a little. */
+function prowlPlace(way: number, lane: number): Point {
+  const { x, z, heading } = pathPlace(way);
+  const out = lane + Math.sin(way * 0.55) * 0.5;
+  return { x: x + Math.sin(heading) * out, z: z - Math.cos(heading) * out };
+}
+
+/** Lays the body of the boss along the way its head has come. */
+function followTrail(boss: Snake, trail: Point[]): void {
+  const gap = snakeRadius(boss) * 1.05;
+  let at = 0;
+  // Length of the trail up to its piece number `at`.
+  let before = 0;
+  for (let i = 0; i < boss.links.length; i++) {
+    let piece = distance(trail[at], trail[at + 1]);
+    while (before + piece < i * gap && at < trail.length - 2) {
+      before += piece;
+      at++;
+      piece = distance(trail[at], trail[at + 1]);
     }
+    const share = piece > 0 ? Math.min(1, (i * gap - before) / piece) : 0;
+    boss.links[i].x = trail[at].x + (trail[at + 1].x - trail[at].x) * share;
+    boss.links[i].z = trail[at].z + (trail[at + 1].z - trail[at].z) * share;
   }
-  const speed = boss.resting > 0 ? BOSS_FLIGHT_SPEED : BOSS_SPEED;
-  moveSnake(state, boss, speed, 2.6, dt);
+  trail.length = Math.min(trail.length, at + 3);
+}
+
+/** It begins in front of the player, with its body already laid out along the way. */
+function startProwl(boss: Snake): Prowl {
+  const way = PATH_STRAIGHT / 2;
+  const long = (boss.links.length + 1) * snakeRadius(boss) * 1.05;
+  const trail = Array.from({ length: Math.ceil(long / TRAIL_STEP) + 2 }, (_, i) => prowlPlace(way - i * TRAIL_STEP, 0));
+  followTrail(boss, trail);
+  boss.heading = boss.goal = 0;
+  return { way, speed: BOSS_STROLL, direction: 1, lane: 0, goal: way, trail };
+}
+
+/** It keeps to the side where the player is and strolls up and down there, outside of the hedge. */
+function moveBoss(state: SnakeState, dt: number): void {
+  const { boss, prowl } = state;
+  boss.thinking -= dt;
+  if (boss.thinking <= 0) {
+    boss.thinking = BOSS_LOOK;
+    prowl.goal = wayBeside(headOf(state.player));
+  }
+  // How far it is past the player, the shorter way around.
+  const past = prowl.way - prowl.goal - PATH_LENGTH * Math.round((prowl.way - prowl.goal) / PATH_LENGTH);
+  if (Math.abs(past) > STROLL) prowl.direction = past > 0 ? -1 : 1;
+  const wanted = prowl.direction * (Math.abs(past) > STROLL * 1.6 ? BOSS_SPEED : BOSS_STROLL);
+  prowl.speed += Math.sign(wanted - prowl.speed) * Math.min(BOSS_PUSH * dt, Math.abs(wanted - prowl.speed));
+  const lane = prowl.direction > 0 ? 0 : LANE;
+  prowl.lane += Math.sign(lane - prowl.lane) * Math.min(BOSS_STROLL * dt, Math.abs(lane - prowl.lane));
+  prowl.way += prowl.speed * dt;
+
+  const place = prowlPlace(prowl.way, prowl.lane);
+  const last = headOf(boss);
+  if (distance(last, place) > 0.001) boss.goal = headingTo(last, place);
+  turnTowards(boss, 9, dt);
+  // The first place of the trail goes along with the head until there is room for another one.
+  prowl.trail[0] = place;
+  if (distance(place, prowl.trail[1]) > TRAIL_STEP) prowl.trail.unshift({ ...place });
+  followTrail(boss, prowl.trail);
+}
+
+/** Lays a snake down in bends behind its head, so that a long one still fits into the picture. */
+function layInBends(snake: Snake, at: Point, heading: number): void {
+  const gap = snakeRadius(snake) * 1.05;
+  snake.heading = snake.goal = heading;
+  let { x, z } = at;
+  snake.links = snake.links.map((_, i) => {
+    const link = { x, z };
+    const way = heading + Math.sin((i / 14) * Math.PI * 2) * 1.8;
+    x -= Math.cos(way) * gap;
+    z -= Math.sin(way) * gap;
+    return link;
+  });
+}
+
+function startDuel(state: SnakeState, events: SnakeEvent[]): void {
+  const { player, boss } = state;
+  state.duel = { phase: "facing", time: 0, won: readyForBoss(state), points: player.points, links: 0 };
+  // Everything else makes room for the two.
+  state.rivals = [];
+  state.returning = [];
+  state.foods = [];
+  state.rocks = [];
+  state.active = noPowers();
+  state.safeUntil = 0;
+  layInBends(player, { x: 0, z: DUEL_GAP }, -Math.PI / 2);
+  layInBends(boss, { x: 0, z: -DUEL_GAP }, Math.PI / 2);
+  events.push({ type: "bossCame", at: { ...headOf(boss) } });
+}
+
+/** The end of a round. Nobody steers any more: only the points of the two decide. */
+function stepDuel(state: SnakeState, duel: Duel, dt: number, events: SnakeEvent[]): void {
+  const { player, boss } = state;
+  const [winner, loser] = duel.won ? [player, boss] : [boss, player];
+  duel.time += dt;
+  if (duel.phase === "facing") {
+    if (duel.time < FACING_SECONDS) return;
+    duel.phase = "rushing";
+    duel.time = 0;
+  } else if (duel.phase === "rushing") {
+    const heads = [headOf(player), headOf(boss)];
+    const left = distance(heads[0], heads[1]) - snakeRadius(player) - snakeRadius(boss);
+    const step = Math.min(left / 2, RUSH * duel.time * dt);
+    for (const snake of [player, boss]) {
+      headOf(snake).z += Math.sin(snake.heading) * step;
+      followHead(snake);
+    }
+    if (left / 2 > step) return;
+    duel.phase = "eating";
+    duel.time = 0;
+    duel.links = loser.links.length;
+    events.push({ type: "clashed", at: { x: 0, z: (heads[0].z + heads[1].z) / 2 } });
+  } else if (duel.phase === "eating") {
+    // The winner crawls along the loser and takes it in, link by link.
+    const keep = Math.max(1, Math.ceil(duel.links * (1 - duel.time / EATING_SECONDS)));
+    while (loser.links.length > keep) {
+      events.push({ type: "munch", at: loser.links.shift()!, snake: loser });
+    }
+    const head = headOf(winner);
+    const next = headOf(loser);
+    // The winner stays on the meadow; whatever lies further out is pulled in to it.
+    const pull = Math.max(0, Math.abs(next.z) - DUEL_EDGE) * Math.sign(next.z);
+    for (const link of loser.links) link.z -= pull;
+    const far = distance(head, next);
+    if (far > 0.05) {
+      winner.goal = headingTo(head, next);
+      turnTowards(winner, 9, dt);
+      const step = Math.min(far, ((duel.links * snakeRadius(loser) * 1.05) / EATING_SECONDS + 4) * dt);
+      head.x += ((next.x - head.x) / far) * step;
+      head.z += ((next.z - head.z) / far) * step;
+      followHead(winner);
+    }
+    if (duel.time < EATING_SECONDS) return;
+    duel.phase = "over";
+    if (!duel.won) {
+      setPoints(player, SMALLEST_START);
+      const side = head.x > 0 ? -1 : 1;
+      layInBends(player, { x: head.x + side * 4.5, z: head.z + 1 }, side > 0 ? 0 : Math.PI);
+      events.push({ type: "popped", at: { ...headOf(player) } });
+    }
+    state.status = duel.won ? "won" : "lost";
+    events.push({ type: state.status });
+  }
+}
+
+/** The points a round counts with. */
+export function finalPoints(state: SnakeState): number {
+  return state.duel?.points ?? state.player.points;
 }
 
 function moveFood(state: SnakeState, dt: number): void {
@@ -609,23 +822,6 @@ function meet(state: SnakeState, events: SnakeEvent[]): void {
     state.rivals = state.rivals.filter((rival) => !swallowed.has(rival.id));
     for (let i = 0; i < swallowed.size; i++) state.returning.push(RIVAL_RETURN + i);
   }
-
-  const { boss } = state;
-  if (!boss) return;
-  if (readyForBoss(state)) {
-    if (boss.resting > 0 || touches(head, reach, boss) < 0) return;
-    boss.hearts--;
-    boss.resting = BOSS_REST;
-    boss.thinking = 0;
-    boss.links.length = Math.max(8, boss.links.length - 2);
-    events.push({ type: "bitten", at: { ...headOf(boss) }, hearts: boss.hearts });
-    if (boss.hearts <= 0) {
-      state.status = "won";
-      events.push({ type: "won" });
-    }
-  } else if (!hypnotised && !isSafe(state) && touches(headOf(boss), snakeRadius(boss) * 0.8, player) >= 0) {
-    loseLife(state, events);
-  }
 }
 
 /** Moves the game on by `dt` seconds and tells what happened, for the picture and the sounds. */
@@ -633,6 +829,10 @@ export function stepSnakes(state: SnakeState, dt: number): SnakeEvent[] {
   const events = state.pending.splice(0);
   if (state.status !== "playing") return events;
   state.time += dt;
+  if (state.duel) {
+    stepDuel(state, state.duel, dt, events);
+    return events;
+  }
   for (const power of POWERS) state.active[power] = Math.max(0, state.active[power] - dt);
 
   moveSnake(state, state.player, playerSpeed(state), 6.5, dt);
@@ -647,21 +847,7 @@ export function stepSnakes(state: SnakeState, dt: number): SnakeEvent[] {
       moveSnake(state, rival, rivalSpeed(state.level), 3.2, dt);
     }
   }
-  if (state.boss) {
-    if (hypnotised) {
-      state.boss.goal = state.boss.heading + 1.2;
-      state.boss.resting = Math.max(0, state.boss.resting - dt);
-      moveSnake(state, state.boss, 0.8, 2, dt);
-    } else {
-      moveBoss(state, state.boss, dt);
-    }
-  } else if (state.time >= HUNT_SECONDS) {
-    const { x, z } = headOf(state.player);
-    const place = { x: x > 0 ? -FIELD + 3 : FIELD - 3, z: z > 0 ? -FIELD + 3 : FIELD - 3 };
-    state.boss = createSnake(state, "boss", state.bossNeeds, place);
-    state.boss.hearts = state.bossHearts;
-    events.push({ type: "bossCame", at: place });
-  }
+  moveBoss(state, dt);
 
   moveFood(state, dt);
   eatFood(state, events);
@@ -671,5 +857,6 @@ export function stepSnakes(state: SnakeState, dt: number): SnakeEvent[] {
   state.returning = state.returning.map((left) => left - dt);
   for (const left of state.returning) if (left <= 0) addRival(state);
   state.returning = state.returning.filter((left) => left > 0);
+  if (state.status === "playing" && state.time >= HUNT_SECONDS) startDuel(state, events);
   return events;
 }

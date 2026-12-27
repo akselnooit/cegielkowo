@@ -50,7 +50,14 @@ const SOUNDS = {
   cut: { tones: [{ from: 900, to: 300, length: 0.15, volume: 0.08, type: "triangle" }], gap: 0.1 },
   hatched: { tones: [{ from: 300, to: 150, length: 0.3, volume: 0.1, type: "triangle" }], gap: 0 },
   bossCame: { tones: TUNE([196, 185, 196, 247], 0.18, 0.12), gap: 0 },
-  bitten: { tones: TUNE([330, 494, 659], 0.07, 0.12), gap: 0 },
+  clashed: {
+    tones: [
+      { from: 190, to: 60, length: 0.35, volume: 0.18, type: "triangle" },
+      { from: 900, to: 300, length: 0.15, volume: 0.08, type: "triangle" },
+    ],
+    gap: 0,
+  },
+  popped: { tones: [{ from: 280, to: 900, length: 0.18, volume: 0.1, type: "triangle" }], gap: 0 },
   stretched: { tones: [{ from: 110, to: 330, length: 0.9, volume: 0.07, type: "triangle" }], gap: 0 },
   launched: {
     tones: [

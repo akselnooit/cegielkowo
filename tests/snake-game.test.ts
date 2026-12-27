@@ -1,22 +1,29 @@
 import { describe, expect, it } from "vitest";
 import {
+  FIELD,
+  HUNT_SECONDS,
   POWERS,
   POWER_SECONDS,
   applyPower,
-  bossHearts,
+  beatsBoss,
+  bossLinks,
   canUsePower,
   createRound,
   distance,
+  finalPoints,
   headOf,
   hiddenPlace,
   linkCount,
   pointsForBoss,
+  snakeRadius,
   stepSnakes,
   type Snake,
   type SnakeEvent,
   type SnakeState,
 } from "@/lib/snake-game";
+import { bossLook } from "@/components/snakes/boss-looks";
 import { FIRST_SNAKE_PROGRESS, finishHunt, parseSnakeProgress } from "@/lib/snake-progress";
+import { roundReward, upgradePrice } from "@/lib/wallet";
 import { extraStartPoints, foodReach, speedFactor } from "@/lib/snake-upgrades";
 
 const DT = 1 / 60;
@@ -58,13 +65,13 @@ function run(state: SnakeState, seconds: number): SnakeEvent[] {
   return events;
 }
 
-function bossAt(state: SnakeState, x: number, z: number): Snake {
-  const boss = rivalAt(state, state.bossNeeds, x, z);
-  state.rivals = [];
-  boss.kind = "boss";
-  boss.hearts = state.bossHearts;
-  state.boss = boss;
-  return boss;
+/** A meadow on which the time is just up. */
+function duelWith(points: number, level = 1): SnakeState {
+  const state = emptyMeadow(points);
+  state.level = level;
+  state.bossNeeds = state.boss.points = pointsForBoss(level);
+  state.time = HUNT_SECONDS - DT / 2;
+  return state;
 }
 
 describe("snake game rules", () => {
@@ -103,34 +110,102 @@ describe("snake game rules", () => {
     expect(eatPlayer().some((e) => e.type === "lost")).toBe(true);
     expect([state.lives, state.status]).toEqual([0, "lost"]);
   });
+});
 
-  it("brings the boss after the hunt, with one heart more in every round", () => {
-    const state = emptyMeadow(10);
-    state.time = 59.9;
-    expect(run(state, 0.3).some((e) => e.type === "bossCame")).toBe(true);
-    expect(state.boss?.hearts).toBe(3);
-    for (let level = 1; level < 30; level++) {
-      expect(bossHearts(level + 1) - bossHearts(level)).toBe(1);
-      expect(pointsForBoss(level + 1)).toBeGreaterThan(pointsForBoss(level));
+describe("the boss", () => {
+  it("has ten points more on every level, and is longer, thicker and looks different", () => {
+    expect([1, 2, 3, 4, 5, 10].map(pointsForBoss)).toEqual([10, 20, 30, 40, 50, 100]);
+    const radius = (level: number) => snakeRadius({ kind: "boss", points: pointsForBoss(level) });
+    for (let level = 1; level < 100; level++) {
+      expect(radius(level + 1)).toBeGreaterThan(radius(level));
+      expect(bossLinks(pointsForBoss(level + 1))).toBeGreaterThanOrEqual(bossLinks(pointsForBoss(level)));
+    }
+    expect(bossLinks(pointsForBoss(10))).toBeGreaterThan(bossLinks(pointsForBoss(1)) * 2);
+    const looks = Array.from({ length: 66 }, (_, i) => JSON.stringify(bossLook(i + 1)));
+    expect(new Set(looks).size).toBe(66);
+  });
+
+  it("strolls on the side of the player, outside of the meadow, and goes around with the player", () => {
+    for (const level of [1, 12]) {
+      const state = duelWith(1, level);
+      state.time = 0;
+      const boss = createRound({ level, seed: 1 });
+      [state.boss, state.prowl] = [boss.boss, boss.prowl];
+      for (const [x, z, side] of [[0, -20, "far"], [20, 0, "right"], [0, 20, "near"], [-20, 0, "left"]] as const) {
+        let beside = 0;
+        for (let i = 0; i < 14 * 60; i++) {
+          state.safeUntil = 99;
+          lay(state.player, x, z);
+          const before = { ...headOf(state.boss) };
+          stepSnakes(state, DT);
+          const head = headOf(state.boss);
+          expect(distance(before, head)).toBeLessThan(0.5);
+          const out = { far: -head.z, right: head.x, near: head.z, left: -head.x }[side];
+          if (out > FIELD && distance(head, { x, z }) < 24) beside++;
+          for (const link of state.boss.links) {
+            expect(Math.max(Math.abs(link.x), Math.abs(link.z))).toBeGreaterThan(FIELD + snakeRadius(state.boss));
+          }
+        }
+        expect(beside / 60).toBeGreaterThan(6);
+      }
+      expect([state.duel, state.lives]).toEqual([null, 3]);
     }
   });
 
-  it("lets the boss be bitten only with enough points, one heart at a time", () => {
-    const small = emptyMeadow(10);
-    small.safeUntil = 99;
-    bossAt(small, 3, 0);
-    expect(run(small, 0.3).some((e) => e.type === "bitten")).toBe(false);
-
-    const state = emptyMeadow(pointsForBoss(1));
-    bossAt(state, 3, 0);
-    expect(run(state, 0.3).filter((e) => e.type === "bitten")).toHaveLength(1);
-    expect(state.boss?.hearts).toBe(2);
-    for (let i = 0; i < 2; i++) {
-      state.boss!.resting = 0;
-      lay(state.boss!, headOf(state.player).x + 1, headOf(state.player).z);
-      run(state, 0.05);
+  it("is eaten by whoever has as many points when the time is up", () => {
+    for (const [points, level] of [[10, 1], [200, 1], [100, 10], [400, 40]]) {
+      const state = duelWith(points, level);
+      const events = run(state, 0.1);
+      expect(events.filter((e) => e.type === "bossCame")).toHaveLength(1);
+      expect(state.duel).toMatchObject({ phase: "facing", won: true });
+      expect(headOf(state.player).z).toBeGreaterThan(headOf(state.boss).z);
+      const rest = run(state, 6).map((e) => e.type);
+      expect(rest.filter((type) => type === "clashed")).toHaveLength(1);
+      expect(rest.at(-1)).toBe("won");
+      expect([state.status, finalPoints(state)]).toEqual(["won", points]);
     }
-    expect(state.status).toBe("won");
+  });
+
+  it("eats a smaller snake, which hops out again and still has its points in the end", () => {
+    for (const [points, level] of [[9, 1], [5, 30], [299, 30]]) {
+      const state = duelWith(points, level);
+      const events = run(state, 6).map((e) => e.type);
+      expect(events.slice(-2)).toEqual(["popped", "lost"]);
+      expect([state.status, finalPoints(state)]).toEqual(["lost", points]);
+      expect(state.player.links.length).toBeGreaterThan(3);
+    }
+  });
+
+  it("keeps the winner on the meadow, however long the other one is", () => {
+    for (const [points, level] of [[400, 30], [299, 30]]) {
+      const state = duelWith(points, level);
+      const { boss } = createRound({ level, seed: 1 });
+      state.boss = boss;
+      while (state.status === "playing") {
+        stepSnakes(state, DT);
+        if (!state.duel) continue;
+        const { x, z } = headOf(state.duel.won ? state.player : state.boss);
+        expect(Math.max(Math.abs(x), Math.abs(z))).toBeLessThan(FIELD);
+      }
+    }
+  });
+
+  it("cannot be tricked once the two stand face to face", () => {
+    const state = duelWith(9);
+    state.held.speed = state.held.swap = 1;
+    run(state, 0.1);
+    for (const power of POWERS) expect(canUsePower(state, power)).toBe(false);
+    state.player.goal = 2;
+    run(state, 0.5);
+    expect(headOf(state.player).x).toBe(0);
+  });
+
+  it("does not come when the last life is lost before", () => {
+    const state = emptyMeadow(20);
+    state.lives = 1;
+    rivalAt(state, 40, headOf(state.player).x - 1, 0);
+    run(state, 0.1);
+    expect([state.status, state.duel, finalPoints(state)]).toEqual(["lost", null, 20]);
   });
 });
 
@@ -234,36 +309,50 @@ describe("snake upgrades", () => {
 describe("snake rounds", () => {
   const heading = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.atan2(b.z - a.z, b.x - a.x);
 
-  /** Goes for the nearest food, away from bigger snakes and for the boss once it is big enough. */
+  /** Goes for the nearest food and away from bigger snakes. */
   function steer(state: SnakeState): void {
     const head = headOf(state.player);
-    const ready = state.player.points >= state.bossNeeds;
     const closest = <T extends { x: number; z: number }>(items: T[]) =>
       items.sort((a, b) => distance(a, head) - distance(b, head))[0];
-    const danger = closest([
-      ...state.rivals.filter((rival) => rival.points > state.player.points).map(headOf),
-      ...(state.boss && !ready ? [headOf(state.boss)] : []),
-    ]);
+    const danger = closest(state.rivals.filter((rival) => rival.points > state.player.points).map(headOf));
     if (danger && distance(danger, head) < 4.5) state.player.goal = heading(danger, head);
-    else if (state.boss && ready) state.player.goal = heading(head, state.boss.links[4]);
     else state.player.goal = heading(head, closest([...state.foods]));
   }
 
-  it("can be won by a careful player, and keeps everybody on the meadow", () => {
-    let won = 0;
-    for (let seed = 1; seed <= 10; seed++) {
-      const state = createRound({ level: 1, seed });
-      for (let i = 0; state.status === "playing" && i < 60 * 150; i++) {
-        if (i % 20 === 0) steer(state);
-        stepSnakes(state, DT);
-      }
-      if (state.status === "won") won++;
+  function play(level: number, seed: number, owned: number): SnakeState {
+    const state = createRound({ level, seed, upgrades: { speed: owned, start: owned, reach: owned } });
+    for (let i = 0; state.status === "playing"; i++) {
+      if (i % 20 === 0 && !state.duel) steer(state);
+      stepSnakes(state, DT);
+      if (state.duel) continue;
       for (const snake of [state.player, ...state.rivals]) {
-        expect(Math.max(Math.abs(headOf(snake).x), Math.abs(headOf(snake).z))).toBeLessThan(27);
-        expect(snake.links).toHaveLength(linkCount(snake.points));
+        if (Math.max(Math.abs(headOf(snake).x), Math.abs(headOf(snake).z)) >= FIELD) throw new Error("left the meadow");
+        if (snake.links.length !== linkCount(snake.points)) throw new Error("wrong length");
       }
     }
-    expect(won).toBeGreaterThanOrEqual(7);
+    return state;
+  }
+
+  it("take a minute and a short duel, never less when they are won", () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const state = play(1, seed, 0);
+      expect(state.status).toBe("won");
+      expect(state.time).toBeGreaterThan(HUNT_SECONDS);
+      expect(state.time).toBeLessThan(HUNT_SECONDS + 6);
+    }
+  });
+
+  it("can be won on the first levels without upgrades, and further up with those the gold pays for", () => {
+    const wins = (level: number, owned: number) =>
+      [1, 2, 3, 4, 5, 6].filter((seed) => play(level, seed, owned).status === "won").length;
+    expect(wins(5, 0)).toBeGreaterThanOrEqual(3);
+    // The gold of ten won levels buys four steps of everything, see `roundReward` and `upgradePrice`.
+    let gold = 0;
+    for (let level = 1; level <= 10; level++) gold += roundReward(level, true, 1).gold;
+    expect(3 * [0, 1, 2, 3].reduce((sum, owned) => sum + upgradePrice(owned), 0)).toBeLessThan(gold);
+    expect(wins(10, 4)).toBeGreaterThanOrEqual(3);
+    // Nobody without any gets past the boss of level 30.
+    expect(beatsBoss(30, Math.max(...[1, 2, 3].map((seed) => finalPoints(play(30, seed, 0)))))).toBe(false);
   });
 
   it("starts the same from the same seed", () => {
@@ -284,9 +373,19 @@ describe("snake progress", () => {
   });
 
   it("goes up a level only with a win on the current one, and remembers the best round", () => {
-    const round = { level: 4, points: 90, seconds: 30 };
+    const round = { level: 4, points: 90, seconds: 64 };
     expect(finishHunt(saved, { ...round, won: true }).progress).toEqual({ ...saved, level: 5, best: 90 });
     expect(finishHunt(saved, { ...round, won: false }).progress).toEqual({ ...saved, best: 90 });
     expect(finishHunt(saved, { ...round, level: 2, points: 9, won: true }).progress).toEqual(saved);
+  });
+
+  it("believes in a win only with enough points and after the whole time", () => {
+    const round = { level: 4, won: true, points: 40, seconds: 64 };
+    expect(finishHunt(saved, round)).toMatchObject({ progress: { level: 5 }, reward: roundReward(4, true, 1) });
+    for (const cheat of [{ ...round, points: 39 }, { ...round, seconds: 20 }]) {
+      const { progress, reward } = finishHunt(saved, cheat);
+      expect(progress.level).toBe(4);
+      expect(reward).toEqual(roundReward(4, false, cheat.seconds / HUNT_SECONDS));
+    }
   });
 });

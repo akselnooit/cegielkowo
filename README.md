@@ -5,6 +5,9 @@ village and trade with the villages of others.
 
 - **Games:** creatures on three lanes, hungry snakes, cars shot from a slingshot, and dogs and cats to look
   after. Every round pays bricks, a lost one too. Nobody ever dies, and the pet game cannot be lost.
+- **The boss of the snakes** crawls around the meadow with its number, bigger and in other colours on every level.
+  When the minute is up, both snakes meet face to face: whoever has more points eats the other. The boss has ten
+  points on level 1 and ten more on every next one. Whoever loses tries the same level again.
 - **Village:** 81 plots and 24 kinds of buildings. The brickworks and the mine fill up by themselves, day and
   night. Inside the brickworks waits one more game. A building can be sold for 80% of its bricks, which makes room
   for another one.

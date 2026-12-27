@@ -1,4 +1,4 @@
-import { HUNT_SECONDS } from "@/lib/snake-game";
+import { HUNT_SECONDS, beatsBoss } from "@/lib/snake-game";
 import { NO_SNAKE_UPGRADES, type SnakeUpgradeId, type SnakeUpgrades } from "@/lib/snake-upgrades";
 import { countOr, fieldsOf } from "@/lib/values";
 import { payForUpgrade, roundReward, type Reward, type Wallet } from "@/lib/wallet";
@@ -34,11 +34,15 @@ export interface SnakeResult {
   seconds: number;
 }
 
-/** The progress after a round, together with what it paid. */
+/**
+ * The progress after a round, together with what it paid. The boss only comes when the time is up, and only
+ * the points decide who eats whom, so a win without either does not count as one.
+ */
 export function finishHunt(
   progress: SnakeProgress,
-  { level, won, points, seconds }: SnakeResult
+  { level, won: saysWon, points, seconds }: SnakeResult
 ): { progress: SnakeProgress; reward: Reward } {
+  const won = saysWon && seconds >= HUNT_SECONDS && beatsBoss(level, points);
   return {
     progress: {
       ...progress,
