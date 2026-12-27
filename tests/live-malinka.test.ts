@@ -129,7 +129,7 @@ describe("matches on the server", () => {
     for (const one of [phone, tablet, ola, late]) one.leave();
   });
 
-  it("write down how a match has ended, and the level follows", async () => {
+  it("write down how a match has ended, and the level follows", { timeout: 30_000 }, async () => {
     const { live, come, wait, saved, records } = hill();
     const ala = come(1)!;
     for (let i = 0; i < 40 && saved.length === 0; i++) await wait(30, ala);

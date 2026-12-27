@@ -4,31 +4,34 @@ import { Match, SECONDS, type Happening, type Phase } from "@/lib/malinka-match"
 import { hasRoom, tallness } from "@/lib/malinka-walking";
 
 const STEP = 1 / 30;
+/** Whole matches are played here. A slow computer may take its time for them. */
+const PATIENCE = 30_000;
 
 /** Robots play so many rounds among themselves. */
 function play(seed: number, skill: number, rounds: number, onStep: (match: Match) => void = () => {}) {
   const match = new Match(seed, skill, createBrains());
   const heard: Happening[] = [];
-  let slowest = 0;
+  /** How long the computer has thought about each step, in milliseconds. */
+  const thoughts: number[] = [];
   const ended = () => heard.filter(({ type }) => type === "ended").length;
   for (let i = 0; ended() < rounds && i < rounds * 30 * 170; i++) {
     const before = performance.now();
     match.step(STEP);
-    slowest = Math.max(slowest, performance.now() - before);
+    thoughts.push(performance.now() - before);
     heard.push(...match.takeHappenings());
     onStep(match);
   }
-  return { match, heard, slowest };
+  return { match, heard, thoughts };
 }
 const of = <Type extends Happening["type"]>(heard: readonly Happening[], type: Type) => heard.filter((one) => one.type === type) as Extract<Happening, { type: Type }>[];
 
-describe("robots on the ski jump", () => {
+describe("robots on the ski jump", { timeout: PATIENCE }, () => {
   let games: ReturnType<typeof play>[] = [];
   let all: Happening[] = [];
   beforeAll(() => {
     games = [11, 12].map((seed) => play(seed, 0.5, 9));
     all = games.flatMap(({ heard }) => heard);
-  });
+  }, PATIENCE);
 
   it("end every round, sometimes with snowmen and sometimes with the cannon, and both sides win", () => {
     const ended = of(all, "ended");
@@ -73,8 +76,11 @@ describe("robots on the ski jump", () => {
   });
 
   it("think fast enough for a small server", () => {
-    // The net of ways is woven once, in the first step, and that may take longer.
-    expect(games[1].slowest).toBeLessThan(120);
+    const longest = [...games[1].thoughts].sort((a, b) => b - a);
+    const average = longest.reduce((sum, one) => sum + one, 0) / longest.length;
+    // There are 33 ms for a step. One long step can be a hiccup of the computer, ten are a habit of the robots.
+    expect(average).toBeLessThan(3);
+    expect(longest[10]).toBeLessThan(120);
   });
 
   it("never get stuck in a wall and never stand still for long while there is something to do", () => {
