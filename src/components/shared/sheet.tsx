@@ -25,7 +25,7 @@ export function Sheet({
         onKeyDown={(event) => event.key === "Escape" && onClose()}
         className={`relative w-full max-w-md max-h-[78%] short:max-h-[94%] flex flex-col rounded-t-2xl sm:rounded-2xl bg-paper border border-line ${
           isWide ? "short:max-w-[44rem]" : ""
-        } ${isWide === "always" ? "lg:max-w-[52rem]" : ""}`}
+        } ${isWide === "always" ? "lg:max-w-[62rem]" : ""}`}
       >
         <button
           type="button"

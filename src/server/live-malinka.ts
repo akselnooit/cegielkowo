@@ -1,5 +1,5 @@
 import { armIn, isThrow } from "@/lib/malinka-arms";
-import { createBrains, skillOf } from "@/lib/malinka-bots";
+import { createBrains, helpFor, skillOf } from "@/lib/malinka-bots";
 import { Match, spotOfTriple, teamOf, tripleOf, type Fighter, type Happening, type Team } from "@/lib/malinka-match";
 import { rankOf, sharedLevel, type HillRecord, type MatchResult } from "@/lib/malinka-record";
 import { FLAG, HANDS, type Act, type HillBest, type HillMessage, type HillPerson, type HillWord, type MatchPicture, type Own, type Pose } from "@/lib/malinka-words";
@@ -18,6 +18,8 @@ const ASLEEP = 80_000;
 const MOST_MATCHES = 12;
 /** Steps come much more often than from somebody who only walks through the world. */
 const WORDS_A_SECOND = 30;
+/** Hands cannot do more than this, however fast they are. A slow line may bring some of it at once. */
+const ACTS = { aSecond: 25, atOnce: 40 };
 
 /** Writes down what stays after a match. */
 export interface Keeper {
@@ -39,6 +41,9 @@ interface Chair extends Seat<HillMessage> {
   touchedAt: number;
   /** The last thing the hands have done, to tell somebody who plays from somebody who has put the phone away. */
   hands: string;
+  /** How much the hands may still do right now, and since when that is known. */
+  mayDo: number;
+  mayDoAt: number;
   /** Whether the player was there when the round began. */
   takesPart: boolean;
   /** Called with every sign of life. */
@@ -75,6 +80,15 @@ class Table {
   setLevel(): void {
     this.level = sharedLevel([...this.chairs].map(({ record }) => record.level));
     this.match.skill = skillOf(this.level);
+  }
+
+  /** Somebody has come, gone or changed sides. */
+  peopleChanged(): void {
+    const teams = new Set([...this.chairs].map(({ place }) => teamOf(place)));
+    // As soon as people play against each other, nobody gets any help.
+    const help = teams.size === 1 ? helpFor(this.level) : 0;
+    this.match.edge = teams.has(0) ? [help, -help] : [-help, help];
+    this.tellPeople();
   }
 
   private advance(): void {
@@ -149,7 +163,10 @@ class Table {
     const { match, keeper } = this;
     if (happening.type === "phase" && happening.phase === "buying") {
       for (const chair of this.chairs) chair.takesPart = true;
-      if (happening.round === 1) this.setLevel();
+      if (happening.round === 1) {
+        this.setLevel();
+        this.peopleChanged();
+      }
     }
     if (happening.type === "ended") {
       const paid = new Set<number>();
@@ -225,7 +242,14 @@ class Table {
     const hands = last ? [last.x, last.z, last.turn, last.tilt].map((value) => value.toFixed(2)).join() : chair.hands;
     if (acts.length > 0 || hands !== chair.hands) chair.touchedAt = this.clock();
     chair.hands = hands;
-    for (const act of acts) this.act(chair, act);
+    const now = this.clock();
+    chair.mayDo = Math.min(ACTS.atOnce, chair.mayDo + ((now - chair.mayDoAt) / 1000) * ACTS.aSecond);
+    chair.mayDoAt = now;
+    for (const act of acts) {
+      if (chair.mayDo < 1) return;
+      chair.mayDo--;
+      this.act(chair, act);
+    }
   }
 
   private act(chair: Chair, act: Act): void {
@@ -235,7 +259,7 @@ class Table {
       const next = match.swap(place);
       if (next === null) return;
       chair.place = next;
-      this.tellPeople();
+      this.peopleChanged();
       this.tellScores();
       return;
     }
@@ -308,7 +332,7 @@ export class LiveMalinka {
     const person: HillPerson = { ...shownOf(rest), launcher: worn.launcher, rank: rankOf(record.won) };
     const chair = this.seats.take(
       { playerId, visitor: rest, send },
-      { table, place: -1, person, record, told: "", touchedAt: this.clock(), hands: "", takesPart: false, onAlive }
+      { table, place: -1, person, record, told: "", touchedAt: this.clock(), hands: "", mayDo: ACTS.atOnce, mayDoAt: this.clock(), takesPart: false, onAlive }
     );
     const place = chair && table.match.enter({ key: chair.key });
     if (!chair || !place) {
@@ -320,7 +344,7 @@ export class LiveMalinka {
     table.chairs.add(chair);
     if (table.match.round === 0) table.setLevel();
     chair.send({ type: "hello", seat: chair.key, you: chair.place, picture: table.picture, record, best });
-    table.tellPeople();
+    table.peopleChanged();
     this.onChange();
     return { key: chair.key, leave: () => this.seats.leave(chair.key) };
   }
@@ -342,7 +366,7 @@ export class LiveMalinka {
     const { table } = chair;
     if (table.chairs.delete(chair)) {
       table.match.leave(chair.place);
-      table.tellPeople();
+      table.peopleChanged();
     }
     this.closeEmpty();
     this.onChange();

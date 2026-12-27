@@ -33,11 +33,19 @@ import { turnBetween } from "@/lib/walking";
 const { min, max, hypot, abs, sin, cos, atan2, asin, exp, PI } = Math;
 const DEGREE = PI / 180;
 const mix = (from: number, to: number, share: number) => from + (to - from) * share;
-const isFar = (a: { x: number; z: number }, b: { x: number; z: number }) => hypot(a.x - b.x, a.z - b.z);
+const gapTo = (a: { x: number; z: number }, b: { x: number; z: number }) => hypot(a.x - b.x, a.z - b.z);
 
 /** The robots of the levels: 0 is somebody who plays for the first time, 1 somebody who has done nothing else for years. */
 export function skillOf(level: number): number {
   return 1 - 1 / (1 + max(0, level - 0.4) / 7);
+}
+
+/**
+ * Whoever plays for the first time gets some help: the robots of the own team are better than those of the
+ * rivals, and it gets less with every level until there is nothing left of it.
+ */
+export function helpFor(level: number): number {
+  return 0.15 * max(0, 1 - (level - 1) / 5);
 }
 
 /** What a robot goes for at the moment. */
@@ -114,7 +122,7 @@ class Robot implements Brain {
   wakeUp(): void {
     const { match } = this;
     // Not everybody is equally good, and nobody is equally good every day.
-    this.skill = min(1, max(0, match.skill + (chance(this.fighter.who, match.round, 73) - 0.5) * 0.24));
+    this.skill = min(1, max(0, match.skill + match.edge[this.fighter.team] + (chance(this.fighter.who, match.round, 73) - 0.5) * 0.24));
     this.goal = null;
     this.path = [];
     this.pathTo = null;
@@ -204,7 +212,7 @@ class Robot implements Brain {
     for (const [who, since] of this.noticed) {
       const foe = match.fighters[who];
       if (!fighter.sees.has(who)) continue;
-      const far = isFar(foe.runner, eyes);
+      const far = gapTo(foe.runner, eyes);
       // Whoever waits for somebody around a corner is quicker than whoever comes running around it.
       const aside = abs(turnBetween(fighter.turn, atan2(foe.runner.x - eyes.x, foe.runner.z - eyes.z)));
       const wait = mix(0.6, 0.2, this.skill) * (isStill ? (aside < 0.3 ? 0.5 : 0.8) : 1.15) * (1 + far / 160);
@@ -234,7 +242,7 @@ class Robot implements Brain {
     const size = mix(6.5, 1.9, this.skill) * (0.5 + match.random()) * DEGREE;
     const way = match.random() * 2 * PI;
     this.wobble = { turn: cos(way) * size, tilt: sin(way) * size * 0.55 };
-    const far = isFar(foe.runner, eyes);
+    const far = gapTo(foe.runner, eyes);
     const arm = armIn(this.fighter.kit, this.fighter.held);
     this.aimsHigh = arm !== "icicle" && arm !== "avalanche" && match.random() < mix(0.04, 0.46, this.skill) * (far > 30 ? 0.6 : 1);
     this.shots = 0;
@@ -270,7 +278,7 @@ class Robot implements Brain {
     const isSeen = fighter.sees.has(foe.who);
     const eyes = match.eyesOf(fighter);
     this.task = null;
-    this.takeForFight(isFar(foe.runner, eyes));
+    this.takeForFight(gapTo(foe.runner, eyes));
     const arm = armIn(fighter.kit, fighter.held) ?? "flake";
     const { isAutomatic, scope, pause } = ARMS[arm];
 
@@ -325,7 +333,7 @@ class Robot implements Brain {
   private lookForRefuge(foe: Fighter, far: number): void {
     const { match, fighter, mind } = this;
     const { runner } = fighter;
-    if (this.refuge && (match.time > this.refuge.until || isFar(this.refuge.at, runner) < 0.7)) this.refuge = null;
+    if (this.refuge && (match.time > this.refuge.until || gapTo(this.refuge.at, runner) < 0.7)) this.refuge = null;
     if (this.refuge || match.time < this.refugeAt + 1.2 || far < 5) return;
     const isHurt = fighter.warmth < 38 && foe.warmth > 40;
     const isAlone = match.sideOf(fighter.team) === "defence" && match.phase === "playing" && mind.oddsAt(runner) >= 1;
@@ -341,8 +349,8 @@ class Robot implements Brain {
       // Now and then again from where it stands, so that it does not only look in one direction.
       place = next < 0 || i % 9 === 8 ? placeNear(runner) : next;
       const at = { x: net.x[place], y: net.y[place], z: net.z[place] };
-      const away = isFar(at, runner);
-      if (away < 1 || away >= (best?.away ?? 9) || isFar(at, foe.runner) < far - 2.5 || isClear(eyes, { ...at, y: at.y + 1.1 })) continue;
+      const away = gapTo(at, runner);
+      if (away < 1 || away >= (best?.away ?? 9) || gapTo(at, foe.runner) < far - 2.5 || isClear(eyes, { ...at, y: at.y + 1.1 })) continue;
       best = { at, away };
     }
     if (best) this.refuge = { at: best.at, until: match.time + best.away / 4 + 0.5 };
@@ -429,15 +437,15 @@ class Robot implements Brain {
     const { match, fighter } = this;
     const { cannon } = match;
     const help = this.mind.helpAt;
-    if (help && match.phase === "playing" && this.isAmongClosest(help, 2) && isFar(help, fighter.runner) > 6) return { at: help, near: 5, does: "wait" };
+    if (help && match.phase === "playing" && this.isAmongClosest(help, 2) && gapTo(help, fighter.runner) > 6) return { at: help, near: 5, does: "wait" };
     return match.sideOf(fighter.team) === "attack" ? this.attack() : cannon.state === "set" ? this.retake(cannon.at, cannon.site) : this.defend();
   }
 
   /** Whether not more than some robots of the team are closer to a place. */
   private isAmongClosest(place: Spot, count: number): boolean {
     const { match, fighter } = this;
-    const own = isFar(place, fighter.runner);
-    const closer = match.standing(fighter.team).filter((other) => other !== fighter && match.isRobot(other) && isFar(place, other.runner) < own);
+    const own = gapTo(place, fighter.runner);
+    const closer = match.standing(fighter.team).filter((other) => other !== fighter && match.isRobot(other) && gapTo(place, other.runner) < own);
     return closer.length < count;
   }
 
@@ -447,16 +455,16 @@ class Robot implements Brain {
     const { runner } = fighter;
     if (cannon.state === "lying" && this.isAmongClosest(cannon.at, 1)) return { at: cannon.at, near: 0.5, does: "take" };
     if (cannon.state === "set") {
-      if (match.until - match.time < 4.5 && isFar(cannon.at, runner) < 15) return { at: this.farFrom(cannon.at), near: 2, does: "leave" };
-      const isTouched = match.noises.some(({ at, by, time }) => match.time < time + 1 && match.fighters[by].team !== fighter.team && isFar(at, cannon.at) < 3);
-      if (isTouched && isFar(cannon.at, runner) > 5) return { at: cannon.at, near: 4, does: "wait" };
+      if (match.until - match.time < 4.5 && gapTo(cannon.at, runner) < 15) return { at: this.farFrom(cannon.at), near: 2, does: "leave" };
+      const isTouched = match.noises.some(({ at, by, time }) => match.time < time + 1 && match.fighters[by].team !== fighter.team && gapTo(at, cannon.at) < 3);
+      if (isTouched && gapTo(cannon.at, runner) > 5) return { at: cannon.at, near: 4, does: "wait" };
       return this.guard(cannon.site, cannon.at);
     }
     const isCarrier = cannon.state === "carried" && cannon.by === fighter.who;
     const { route, spot } = this.duty;
     if (isCarrier && mind.isGoing && (this.reached >= (route?.by.length ?? 0) || siteAt(runner) === mind.site)) return { at: mind.plantAt, near: 0.6, does: "plant" };
     if (route) {
-      while (this.reached < route.by.length && isFar(route.by[this.reached], runner) < 4.5 && abs(route.by[this.reached].y - runner.y) < 2.5) this.reached++;
+      while (this.reached < route.by.length && gapTo(route.by[this.reached], runner) < 4.5 && abs(route.by[this.reached].y - runner.y) < 2.5) this.reached++;
       if (this.reached < route.by.length && !(mind.isGoing && match.until - match.time < 45)) return { at: route.by[this.reached], near: 3, does: "wait" };
       if (!mind.isGoing) return { at: route.gather, near: 1.6 + (fighter.who % 3) * 0.8, does: "gather" };
     }
@@ -467,10 +475,10 @@ class Robot implements Brain {
   /** Waits on a site that has to be held, now here and now there. */
   private guard(site: SiteId, around: Spot): Goal {
     const { match, fighter } = this;
-    if (match.time > this.spotUntil || isFar(this.duty.spot, around) > 26) {
+    if (match.time > this.spotUntil || gapTo(this.duty.spot, around) > 26) {
       this.spotUntil = match.time + 7 + match.random() * 9;
-      const good = POSTS[site].filter((spot) => isFar(spot, around) > 4 && isFar(spot, around) < 17);
-      const free = good.filter((spot) => !match.standing(fighter.team).some((other) => other !== fighter && isFar(other.runner, spot) < 2));
+      const good = POSTS[site].filter((spot) => gapTo(spot, around) > 4 && gapTo(spot, around) < 17);
+      const free = good.filter((spot) => !match.standing(fighter.team).some((other) => other !== fighter && gapTo(other.runner, spot) < 2));
       const spots = free.length > 0 ? free : good;
       this.duty.spot = spots[Math.floor(match.random() * spots.length)] ?? this.duty.spot;
     }
@@ -491,7 +499,7 @@ class Robot implements Brain {
     if (duty.post !== "middle") {
       const site = middleOfSite(duty.post);
       const rivals = mind.near(site, 20, 4).length;
-      const friends = match.standing(fighter.team).filter(({ runner }) => isFar(runner, fighter.runner) < 18 || isFar(runner, site) < 18).length;
+      const friends = match.standing(fighter.team).filter(({ runner }) => gapTo(runner, fighter.runner) < 18 || gapTo(runner, site) < 18).length;
       if (rivals >= friends + 2 && match.standing(fighter.team).length > friends) {
         // Too many for those who are here: behind the site they wait for the others, and then go in together.
         const [rear] = [...REAR[duty.post]].sort((a, b) => this.farForAll(a) - this.farForAll(b));
@@ -512,20 +520,20 @@ class Robot implements Brain {
 
   /** How far a place is for all who are left, so that they all choose the same one. */
   private farForAll(place: Spot): number {
-    return this.match.standing(this.fighter.team).reduce((sum, { runner }) => sum + isFar(place, runner), 0);
+    return this.match.standing(this.fighter.team).reduce((sum, { runner }) => sum + gapTo(place, runner), 0);
   }
 
   /** The cannon is running: back to the site together, one switches it off and the others look around. */
   private retake(at: Spot, site: SiteId): Goal {
     const { match, fighter, mind } = this;
     const left = match.until - match.time;
-    const far = isFar(at, fighter.runner);
+    const far = gapTo(at, fighter.runner);
     const needed = fighter.kit.wrench ? DISARM_SECONDS.wrench : DISARM_SECONDS.bare;
     const isBusy = match.fighters.some(({ work, team, who }) => work?.what === "disarm" && team === fighter.team && who !== fighter.who);
     if (!isBusy && left < needed + far / 5 - 0.6 && !fighter.work) return { at: this.farFrom(at), near: 2, does: "leave" };
     const friends = match.standing(fighter.team);
-    const close = friends.filter(({ runner }) => isFar(runner, at) < 22);
-    const beside = friends.filter(({ runner }) => isFar(runner, fighter.runner) < 12).length;
+    const close = friends.filter(({ runner }) => gapTo(runner, at) < 22);
+    const beside = friends.filter(({ runner }) => gapTo(runner, fighter.runner) < 12).length;
     const isTogether = close.length >= min(friends.length, 3) || beside >= min(friends.length, 3) || left < needed + 13;
     if (!isTogether && far > 11) {
       const [rear] = [...REAR[site]].sort((a, b) => this.farForAll(a) - this.farForAll(b));
@@ -539,7 +547,7 @@ class Robot implements Brain {
   private farFrom(place: Spot): Spot {
     const all = [...POSTS.a, ...POSTS.b, ...POSTS.middle];
     const { runner } = this.fighter;
-    return all.filter((spot) => isFar(spot, place) > 17).sort((a, b) => isFar(a, runner) - isFar(b, runner))[0];
+    return all.filter((spot) => gapTo(spot, place) > 17).sort((a, b) => gapTo(a, runner) - gapTo(b, runner))[0];
   }
 
   // Getting there ----------------------------------------------------------------------------------------------
@@ -564,12 +572,12 @@ class Robot implements Brain {
   private watch(dt: number): Wish {
     const { match, fighter, mind } = this;
     const { runner } = fighter;
-    if (!this.cornersFrom || isFar(this.cornersFrom, runner) > 1.5) {
+    if (!this.cornersFrom || gapTo(this.cornersFrom, runner) > 1.5) {
       this.cornersFrom = { x: runner.x, y: runner.y, z: runner.z };
       const eyes = match.eyesOf(fighter);
       const isAttacker = match.sideOf(fighter.team) === "attack";
       this.corners = CORNERS.filter((corner) => {
-        const away = isFar(corner, runner);
+        const away = gapTo(corner, runner);
         if (away < 3 || away > 48) return false;
         // Attackers who wait on their way look down the hill, and defenders up to where somebody will come from.
         if (match.phase === "playing" && (isAttacker ? corner.z < runner.z - 4 : corner.z > runner.z + 9)) return false;
@@ -578,7 +586,7 @@ class Robot implements Brain {
     }
     const eyes = match.eyesOf(fighter);
     // Whatever the others see or hear close by is more important than an empty corner.
-    const [heard] = mind.near(runner, 34, 2).sort((a, b) => isFar(a.at, runner) - isFar(b.at, runner));
+    const [heard] = mind.near(runner, 34, 2).sort((a, b) => gapTo(a.at, runner) - gapTo(b.at, runner));
     if (heard && heard.time > this.heardAt + mix(0.9, 0.35, this.skill)) {
       this.heardAt = heard.time;
       this.look = { at: this.cornerTowards(eyes, { ...heard.at, y: heard.at.y + 1.3 }), until: match.time + 1.1 + match.random() };
@@ -595,7 +603,7 @@ class Robot implements Brain {
     }
     this.lookAt(this.look.at, dt, 0.55);
     const arm = armIn(fighter.kit, fighter.held);
-    fighter.scoped = arm !== null && ARMS[arm].scope !== undefined && isFar(this.look.at, runner) > 12;
+    fighter.scoped = arm !== null && ARMS[arm].scope !== undefined && gapTo(this.look.at, runner) > 12;
     return this.stand({ crouches: this.bold < 0.35 && this.goal?.does === "wait" && fighter.who % 2 === 0 });
   }
 
@@ -604,7 +612,7 @@ class Robot implements Brain {
     if (isClear(eyes, at)) return at;
     const turn = atan2(at.x - eyes.x, at.z - eyes.z);
     const aside = (corner: Spot) => abs(turnBetween(turn, atan2(corner.x - eyes.x, corner.z - eyes.z)));
-    const [best] = this.corners.filter((corner) => aside(corner) < 0.6 && isFar(corner, at) < 14).sort((a, b) => isFar(a, at) - isFar(b, at));
+    const [best] = this.corners.filter((corner) => aside(corner) < 0.6 && gapTo(corner, at) < 14).sort((a, b) => gapTo(a, at) - gapTo(b, at));
     return best ? { ...best, y: best.y + 1.35 } : at;
   }
 
@@ -676,7 +684,7 @@ class Robot implements Brain {
       return;
     }
     this.look = null;
-    const [heard] = mind.near(runner, 26, 2).sort((a, b) => isFar(a.at, runner) - isFar(b.at, runner));
+    const [heard] = mind.near(runner, 26, 2).sort((a, b) => gapTo(a.at, runner) - gapTo(b.at, runner));
     if (heard && isClear(match.eyesOf(fighter), { ...heard.at, y: heard.at.y + 1.4 })) {
       this.lookAt({ ...heard.at, y: heard.at.y + 1.35 }, dt, 0.8);
       return;
@@ -725,17 +733,17 @@ class Robot implements Brain {
     const { runner } = fighter;
     const eyes = match.eyesOf(fighter);
     const site = match.cannon.state === "set" ? match.cannon.site : isAttacker ? mind.site : (mind.alarm?.site ?? null);
-    const seen = mind.near(runner, 25, 2.6).filter(({ who, isSure, at }) => isSure && !fighter.sees.has(who) && isFar(at, runner) > 8);
+    const seen = mind.near(runner, 25, 2.6).filter(({ who, isSure, at }) => isSure && !fighter.sees.has(who) && gapTo(at, runner) > 8);
     if (throws.includes("burst") && seen.length > 0 && match.random() < 0.5) {
       this.plan("burst", eyes, seen[0].at);
       if (this.task) return;
     }
     if (!site) return;
-    const away = isFar(middleOfSite(site), runner);
+    const away = gapTo(middleOfSite(site), runner);
     const isEntering = isAttacker ? mind.isGoing && match.phase === "playing" : match.phase === "planted";
     if (!isEntering || away > 30) return;
     if (throws.includes("smoke") && match.random() < 0.6) {
-      const screens = SCREENS[site].filter((at) => isFar(at, runner) > 7 && isFar(at, runner) < 24);
+      const screens = SCREENS[site].filter((at) => gapTo(at, runner) > 7 && gapTo(at, runner) < 24);
       const [at] = screens.sort(() => match.random() - 0.5);
       if (at) this.plan("smoke", eyes, at);
     }
@@ -747,7 +755,7 @@ class Robot implements Brain {
 
   /** Works out how to throw something so that it ends up somewhere, and tries it in the head first. */
   private plan(what: ThrowId, eyes: Spot, at: Spot): void {
-    const far = isFar(at, eyes);
+    const far = gapTo(at, eyes);
     const high = at.y + 0.2 - eyes.y;
     const pull = 15;
     for (const strength of [1, 0.55]) {

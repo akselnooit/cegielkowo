@@ -9,7 +9,7 @@ import { HillBackdrop } from "@/components/malinka/hill-backdrop";
 import { crewOf, namedOf, type Crew } from "@/components/malinka/hill-crew";
 import { HillEnd, type Ending } from "@/components/malinka/hill-end";
 import { HillGame, STICK_RADIUS, type HillReport, type News } from "@/components/malinka/hill-game";
-import { Ammo, FireButtons, OfflineSign, ScoreBar, SettingsButton, ShopDoor, SignalWheel, Slots, UseButton, Vitals, WatchBar } from "@/components/malinka/hill-hud";
+import { Ammo, FireButtons, LateShopButton, OfflineSign, ScoreBar, SettingsButton, ShopDoor, SignalWheel, Slots, UseButton, Vitals, WatchBar } from "@/components/malinka/hill-hud";
 import { HillLink } from "@/components/malinka/hill-link";
 import { BannerCard, NewsList, type Banner, type Line } from "@/components/malinka/hill-news";
 import { CannonSign, SideSign, SnowmanSign } from "@/components/malinka/hill-pictures";
@@ -103,6 +103,8 @@ function HillView({ player, home, onPass, onLeave }: { player: Player; home: Hom
   const radarRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<HillGame | null>(null);
   const handsRef = useRef<Hands | null>(null);
+  /** Whether the mouse belongs to the game again as soon as nobody needs it for a button any more. */
+  const isMouseLent = useRef(false);
   const skin = closet.worn.launcher;
   /** The latest of everything the game asks for from outside of React. */
   const live = useRef({ settings, wallet, report, skin });
@@ -113,6 +115,12 @@ function HillView({ player, home, onPass, onLeave }: { player: Player; home: Hom
   useEffect(() => {
     live.current = { settings, wallet, report, skin };
   });
+
+  const lendMouse = useCallback(() => {
+    if (!document.pointerLockElement) return;
+    isMouseLent.current = true;
+    document.exitPointerLock();
+  }, []);
 
   const show = useCallback((news: Omit<Banner, "id">) => setBanner({ ...news, id: ++lastId.current }), []);
   useEffect(() => {
@@ -225,7 +233,10 @@ function HillView({ player, home, onPass, onLeave }: { player: Player; home: Hom
     };
     const enter = () => {
       game = new HillGame(renderer, labels, radar, link, hillSounds, live.current.settings, {
-        report: setReport,
+        report: (next) => {
+          setReport(next);
+          if (!next.canShop) setOpen((now) => (now === "shop" ? null : now));
+        },
         news: tellNews,
         turn: announce,
         people: () => {
@@ -276,7 +287,6 @@ function HillView({ player, home, onPass, onLeave }: { player: Player; home: Hom
       afterFrame: () => {},
       end: () => {},
     });
-    const free = () => document.pointerLockElement && document.exitPointerLock();
     const hands = watchHands(stage, STICK_RADIUS, () => live.current.settings.oneHand, {
       stick: (push, at) => game?.steer(push, at),
       look: (right, down, touches) => game?.look(right, down, touches),
@@ -305,7 +315,7 @@ function HillView({ player, home, onPass, onLeave }: { player: Player; home: Hom
           game?.buySmart();
           return;
         }
-        free();
+        lendMouse();
         if (what === "signals") setIsSignalling((now) => !now);
         else if (live.current.report?.canShop) setOpen((now) => (now === "shop" ? null : "shop"));
       },
@@ -333,7 +343,7 @@ function HillView({ player, home, onPass, onLeave }: { player: Player; home: Hom
       renderer.dispose();
       setIsReady(false);
     };
-  }, [adopt, announce, link, onPass, sounds, tellNews]);
+  }, [adopt, announce, lendMouse, link, onPass, sounds, tellNews]);
 
   useEffect(() => {
     gameRef.current?.set(settings);
@@ -342,11 +352,11 @@ function HillView({ player, home, onPass, onLeave }: { player: Player; home: Hom
 
   const isSheetOpen = open !== null;
   useEffect(() => {
-    // Whoever reads a sheet does not run on, and a mouse has to be free for its buttons.
+    // Whoever reads a sheet does not shoot, and a mouse has to be free for its buttons.
     if (!isSheetOpen) return;
     gameRef.current?.shoot(false);
-    if (document.pointerLockElement) document.exitPointerLock();
-  }, [isSheetOpen]);
+    lendMouse();
+  }, [isSheetOpen, lendMouse]);
 
   function leave() {
     sounds.unlock();
@@ -365,7 +375,17 @@ function HillView({ player, home, onPass, onLeave }: { player: Player; home: Hom
     sounds.unlock();
     setOpen(what);
   }
-  const closeSheet = () => openSheet(null);
+  /** Back to the match without another click on the picture. */
+  function claimMouse() {
+    if (!isMouseLent.current) return;
+    isMouseLent.current = false;
+    void Promise.resolve(stageRef.current?.requestPointerLock?.()).catch(() => {});
+  }
+
+  function closeSheet() {
+    openSheet(null);
+    claimMouse();
+  }
 
   function buySmart() {
     sounds.unlock();
@@ -413,9 +433,11 @@ function HillView({ player, home, onPass, onLeave }: { player: Player; home: Hom
               sounds.unlock();
               gameRef.current?.signal(what);
               setIsSignalling(false);
+              claimMouse();
             }}
           />
         )}
+        {inMatch && isShopping && report.phase !== "buying" && <LateShopButton onOpen={() => openSheet("shop")} />}
       </div>
 
       {inMatch && (

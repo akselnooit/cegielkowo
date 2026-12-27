@@ -183,6 +183,43 @@ describe("matches on the server", () => {
     expect(ala.alive).toHaveBeenCalledTimes(1);
   });
 
+  it("do not listen to hands that do more than anybody can, and nobody is louder for hammering on a button", async () => {
+    const { live, come, wait } = hill();
+    const [ala, ola] = [come(1)!, come(2)!];
+    ola.say({ acts: [{ do: "swap" }] });
+    await wait(SECONDS.ride + SECONDS.buying + 1, ala, ola);
+    ola.heard.length = 0;
+    const [match] = live.matches;
+    const signal = { do: "signal", what: "help", at: [0, 0, 20] };
+    for (let i = 0; i < 20; i++) ala.say({ acts: Array.from({ length: 40 }, () => signal) });
+    await wait(1, ala, ola);
+    const told = () => ola.all("tick").flatMap(({ happenings }) => happenings).filter(({ type }) => type === "signal").length;
+    expect(told()).toBe(1);
+    // Eight hundred turns of the hands at once: only some of them count.
+    const hands = vi.spyOn(match, "take");
+    for (let i = 0; i < 20; i++) ala.say({ acts: Array.from({ length: 40 }, (_, k) => ({ do: "take", held: k % 2 ? "short" : "shovel" })) });
+    expect(hands.mock.calls.length).toBeLessThanOrEqual(40);
+    for (const one of [ala, ola]) one.leave();
+  });
+
+  it("help whoever is new with better robots on their side, until somebody plays against them", () => {
+    const { live, come } = hill();
+    const ala = come(1)!;
+    const [match] = live.matches;
+    const own = teamOf(ala.place());
+    expect(match.edge[own]).toBeGreaterThan(0.1);
+    expect(match.edge[own]).toBe(-match.edge[own === 0 ? 1 : 0]);
+    const ola = come(2)!;
+    expect(match.edge.map(Math.abs)).toEqual([0, 0]);
+    // Friends on the same side are helped together.
+    ola.say({ acts: [{ do: "swap" }] });
+    expect(match.edge[teamOf(ola.place())]).toBeGreaterThan(0.1);
+    for (const one of [ala, ola]) one.leave();
+    const master = come(3, { ...FIRST_HILL_RECORD, level: 9, best: 9 })!;
+    expect(live.matches[0].edge.every((edge) => Math.abs(edge) < 1e-9)).toBe(true);
+    master.leave();
+  });
+
   it("are as hard as fits everybody who begins them", () => {
     const { come } = hill();
     const good = { ...FIRST_HILL_RECORD, level: 9, best: 9 };

@@ -112,6 +112,8 @@ export const SIGHT = 54;
 /** Metres at which others hear something. */
 const LOUD = { shot: 60, step: 15, throwing: 9, reload: 9, work: 16 };
 
+/** Seconds between two signals of the same person. */
+const SIGNAL_PAUSE = 0.7;
 /** Pictures instead of words: what one can tell the own team. */
 export const SIGNALS = ["a", "b", "help", "enemy", "wait", "thanks"] as const;
 export type SignalId = (typeof SIGNALS)[number];
@@ -263,6 +265,8 @@ export class Match {
   phase: Phase = "ride";
   until = SECONDS.ride;
   round = 0;
+  /** What is added to the skill of the robots of each team, see `helpFor`. */
+  edge: [number, number] = [0, 0];
   /** How many matches these people have played together, for the weather and for the server. */
   game = 1;
   readonly wins: [number, number] = [0, 0];
@@ -1175,9 +1179,14 @@ export class Match {
 
   signal(who: number, what: SignalId, at: Spot): void {
     const fighter = this.fighters[who];
+    // Whoever hammers on the button is not heard any better.
+    if (this.time < this.signalledAt[who] + SIGNAL_PAUSE) return;
+    this.signalledAt[who] = this.time;
     this.calls[fighter.team] = { what, by: who, at, time: this.time };
     this.tell({ type: "signal", who, what, at: tripleOf(at) });
   }
+
+  private readonly signalledAt: number[] = Array.from({ length: FIGHTERS }, () => -Infinity);
 
   /** Seconds that are left for a throw to burst; robots turn away from a flash. */
   fuseOf({ what, age }: Flying): number {

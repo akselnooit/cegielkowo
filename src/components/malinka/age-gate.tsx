@@ -13,6 +13,8 @@ import { OLD_ENOUGH, ageOn, daysIn, isOldEnough } from "@/lib/age";
 export type Pass = "open" | "asks" | "refused";
 
 const MOST_YEARS = 100;
+/** Without a year February has all the days it can have. */
+const daysOf = (year: string, month: string) => daysIn(year === "" ? 2000 : Number(year), Number(month));
 const upTo = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
 
 function Choice({ label, value, options, onChoose }: { label: string; value: string; options: readonly (readonly [string, string])[]; onChoose: (value: string) => void }) {
@@ -52,11 +54,14 @@ export function AgeGate({ isRefused, onAnswer, onLeave }: { isRefused: boolean; 
   const [thisYear] = useState(() => new Date().getFullYear());
   const isComplete = day !== "" && month !== "" && year !== "";
 
-  function change(set: (value: string) => void) {
-    return (value: string) => {
-      set(value);
-      setTrouble(null);
-    };
+  /** Some months are shorter, and then the day has to be chosen anew. */
+  function choose(more: { day?: string; month?: string; year?: string }) {
+    const next = { day, month, year, ...more };
+    const isTooLong = next.month !== "" && Number(next.day) > daysOf(next.year, next.month);
+    setDay(isTooLong ? "" : next.day);
+    setMonth(next.month);
+    setYear(next.year);
+    setTrouble(null);
   }
 
   function next(event: React.FormEvent) {
@@ -111,9 +116,9 @@ export function AgeGate({ isRefused, onAnswer, onLeave }: { isRefused: boolean; 
                 {text.question}
               </p>
               <div className="grid grid-cols-[0.8fr_1.5fr_1.1fr] gap-2">
-                <Choice label={text.day} value={day} options={upTo(month === "" ? 31 : daysIn(year === "" ? 2000 : Number(year), Number(month))).map((one) => [String(one), String(one)])} onChoose={change(setDay)} />
-                <Choice label={text.month} value={month} options={text.months.map((name, i) => [String(i + 1), name])} onChoose={change(setMonth)} />
-                <Choice label={text.year} value={year} options={upTo(MOST_YEARS).map((back) => [String(thisYear + 1 - back), String(thisYear + 1 - back)])} onChoose={change(setYear)} />
+                <Choice label={text.day} value={day} options={upTo(month === "" ? 31 : daysOf(year, month)).map((one) => [String(one), String(one)])} onChoose={(value) => choose({ day: value })} />
+                <Choice label={text.month} value={month} options={text.months.map((name, i) => [String(i + 1), name])} onChoose={(value) => choose({ month: value })} />
+                <Choice label={text.year} value={year} options={upTo(MOST_YEARS).map((back) => [String(thisYear + 1 - back), String(thisYear + 1 - back)])} onChoose={(value) => choose({ year: value })} />
               </div>
               {trouble && (
                 <p role="alert" className="rounded-2xl bg-terracotta-soft p-3 text-base text-terracotta">

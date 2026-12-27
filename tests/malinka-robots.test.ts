@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { createBrains, skillOf } from "@/lib/malinka-bots";
+import { createBrains, helpFor, skillOf } from "@/lib/malinka-bots";
 import { Match, SECONDS, type Happening, type Phase } from "@/lib/malinka-match";
 import { hasRoom, tallness } from "@/lib/malinka-walking";
 
@@ -100,6 +100,13 @@ describe("robots on the ski jump", () => {
     });
     expect(tightest).toBeLessThan(4);
     expect(longest).toBeLessThan(55);
+  });
+
+  it("help a beginner, and nobody who has won a few matches", () => {
+    const helps = [1, 2, 3, 4, 5, 6, 20].map(helpFor);
+    expect(helps).toEqual([...helps].sort((a, b) => b - a));
+    expect(helps[0]).toBeCloseTo(0.15, 9);
+    expect(helps.slice(-2)).toEqual([0, 0]);
   });
 
   it("get better with the level: they need less time to turn a rival into a snowman", () => {

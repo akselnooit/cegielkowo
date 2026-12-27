@@ -215,7 +215,7 @@ export function FireButtons({
         label={text.hud.shoot}
         onPress={(event) => {
           onShoot(true);
-          if (event.nativeEvent instanceof PointerEvent) onDrag(event.nativeEvent);
+          if (event.type === "pointerdown") onDrag(event.nativeEvent);
         }}
         onRelease={() => onShoot(false)}
         className="right-0 bottom-[1.75rem] w-[6rem] h-[6rem] !bg-white/80 !text-[#1c2430] border-4 border-white"
@@ -267,7 +267,7 @@ export function Key({ children }: { children: React.ReactNode }) {
   return <kbd className="relative rounded-md border border-current px-1.5 py-0.5 text-sm font-semibold leading-none opacity-80">{children}</kbd>;
 }
 
-/** The way into the shop: big while everybody is shopping, small afterwards. */
+/** The way into the shop while everybody is shopping. */
 export function ShopDoor({ report, isTouch, onOpen, onSmart }: { report: HillReport; isTouch: boolean; onOpen: () => void; onSmart: () => void }) {
   const big = "pointer-events-auto h-16 short:h-14 px-4 rounded-2xl shadow-card inline-flex items-center gap-2.5 text-lg font-bold active:scale-95 transition-transform";
   return (
@@ -351,6 +351,15 @@ export function RoundButton({ label, onClick, isNews = false, children }: { labe
     <button type="button" aria-label={label} title={label} onClick={onClick} className={`${round} w-12 h-12 ${isNews ? "ring-2 ring-white" : ""}`}>
       {children}
     </button>
+  );
+}
+
+/** For whoever is late: as long as somebody is still at the start, the shop is open for a moment longer. */
+export function LateShopButton({ onOpen }: { onOpen: () => void }) {
+  return (
+    <RoundButton label={text.hud.shop} onClick={onOpen}>
+      <ShoppingCart className="w-6 h-6" />
+    </RoundButton>
   );
 }
 

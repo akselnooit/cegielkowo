@@ -53,7 +53,8 @@ village and trade with the villages of others.
     asked again on this device for a day. The sign "13+" is on the building before anybody has paid for it.
   - **Robots** take every place nobody has, and give it back when somebody comes. They are made of metal, are called
     after the mountains around Wisła and have a square sign everywhere, people have their own face and a round one.
-    They get better after a match that was won and easier after a lost one.
+    They get better after a match that was won and easier after a lost one, and in the first matches those of the own
+    team are the better ones.
   - **On a phone** two thumbs are the fastest, and one is enough: the launcher shoots by itself, and the stick can
     turn as well. With a mouse and keys everything is where people who play such games expect it.
   - From the track one can really jump: 120 metres to the K point, and whoever crouches and jumps at the right
