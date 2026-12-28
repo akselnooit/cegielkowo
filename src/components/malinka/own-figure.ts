@@ -59,6 +59,8 @@ export class OwnFigure {
   epoch = 0;
   /** The number of the last shot. */
   shot = 0;
+  /** The figure the server has told about the last time. */
+  private known: number | null = null;
   /** The height the eyes are drawn at: they go up a step softly. */
   private shownY = 0;
   /** Shots the server has not answered yet, and what they were shot with. */
@@ -83,6 +85,11 @@ export class OwnFigure {
 
   /** Takes over what the server knows about the hands. */
   adopt(own: Own, now: number): void {
+    // Every figure counts its own shots, and the server refuses numbers that are too far away from them.
+    if (own.drives !== null && own.drives !== this.known) {
+      this.known = own.drives;
+      this.forget(own.shot);
+    }
     this.waiting = this.waiting.filter(({ number }) => number > own.shot);
     if (own.shot > this.shot) this.shot = own.shot;
     const spent = (held: Held) => this.waiting.filter((shot) => shot.held === held).length;

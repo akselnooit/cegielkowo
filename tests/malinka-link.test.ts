@@ -141,6 +141,27 @@ describe("the line to a match", () => {
     expect(heard).toEqual(["hello", "out", "dropped", "cannon", "driver", "taken", "phase"]);
   });
 
+  it("knows which figure the player steers, wherever in the team the robot stands that they go on with", () => {
+    for (const robot of [1, 4]) {
+      const { link, hello, tick } = open();
+      hello(40);
+      const all = [pose(1, 4, 5), pose(3, 0, 0), pose(4, 8, 5)];
+      tick(40, all);
+      expect(link.mine).toBe(3);
+      const others = all.filter(([who]) => who !== 3);
+      tick(40.07, others, [{ type: "out", who: 3, by: 6, with: "flake", head: true, helper: null }]);
+      expect(link.mine).toBeNull();
+      // The own place still belongs to the player while they steer somebody else.
+      tick(40.14, others, [{ type: "driver", who: robot, driver: 3 }]);
+      expect(link.mine).toBe(robot);
+      tick(40.21, others.filter(([who]) => who !== robot), [
+        { type: "out", who: robot, by: 6, with: "flake", head: false, helper: null },
+        { type: "driver", who: robot, driver: null },
+      ]);
+      expect(link.mine).toBeNull();
+    }
+  });
+
   it("follows the clock of the match, however long some words are on their way", () => {
     const { link, hello, tick } = open();
     hello(100);

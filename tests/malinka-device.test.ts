@@ -3,7 +3,7 @@ import { OwnFigure, type Wants } from "@/components/malinka/own-figure";
 import { ARMS, filled, shotWay, wayOf } from "@/lib/malinka-arms";
 import { createBrains } from "@/lib/malinka-bots";
 import { TABLE, TRACK, heightOn } from "@/lib/malinka-ground";
-import { Match, type Happening } from "@/lib/malinka-match";
+import { Match, type Fighter, type Happening } from "@/lib/malinka-match";
 import { findPath } from "@/lib/malinka-paths";
 import { placeAt } from "@/lib/malinka-places";
 import { chestOf } from "@/lib/malinka-shots";
@@ -150,6 +150,38 @@ describe("a device and the server", () => {
     });
     expect(own.kit.long!.loaded).toBe(me.kit.long!.loaded);
     expect(own.kit.long!.loaded).toBe(ARMS.gale.holds - ways.length);
+  });
+
+  it("count the shots of every figure for itself, so that one can shoot after going on with a robot, and again as oneself", () => {
+    const { match, me, own, frame, time } = online(8, shaky(2));
+    const [robot] = match.fighters.filter(({ who, team }) => team === me.team && who > me.who);
+    const adopt = (drives: Fighter | null) => {
+      const { kit, held, warmth, lastShot, epoch } = drives ?? me;
+      own.adopt({ ...kit, drives: drives?.who ?? null, warmth, money: 0, held, hasCannon: false, chance: null, canShop: false, shot: lastShot, epoch, purse: [] }, time());
+    };
+    const fire = () => {
+      for (let i = 0; i < 60; i++) frame(rest);
+      const shot = own.shoot(time())!;
+      return match.shoot(me.who, { at: time(), turn: 0, tilt: 0.5, number: shot.number });
+    };
+    me.lastShot = 150;
+    robot.lastShot = 4;
+    adopt(me);
+    expect(fire()).toBe(true);
+    me.warmth = 0;
+    adopt(null);
+    expect(match.steer(me.who, robot.who)).toBe(true);
+    adopt(robot);
+    expect(fire()).toBe(true);
+    expect(robot.lastShot).toBe(5);
+    // The other way around it is the same.
+    robot.lastShot = 400;
+    adopt(robot);
+    robot.warmth = 0;
+    me.warmth = 100;
+    adopt(me);
+    expect(fire()).toBe(true);
+    expect(me.lastShot).toBe(152);
   });
 
   it("agree about whom one has hit", () => {

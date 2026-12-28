@@ -248,6 +248,15 @@ export class HillLink extends LiveLine<HillMessage> {
     this.listener?.happening(happening);
   }
 
+  /**
+   * The figure the player steers right now, or null while they only watch. Whoever goes on with a robot keeps
+   * their own place as well, so the snowman there must not be taken for the figure.
+   */
+  get mine(): number | null {
+    const who = this.drivers.findIndex((driver, place) => driver === this.you && !this.snowmen.has(place));
+    return who < 0 ? null : who;
+  }
+
   /** The person who steers a figure right now, or null for a robot. */
   driverOf(who: number): HillPerson | null {
     const driver = this.drivers[who] ?? null;
