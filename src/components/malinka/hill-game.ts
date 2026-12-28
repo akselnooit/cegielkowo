@@ -246,7 +246,7 @@ export class HillGame {
   private begin(): void {
     const { link } = this;
     this.renew();
-    this.mine = this.findMine();
+    this.mine = this.link.mine;
     this.flying = [];
     this.pings = [];
     this.isShort = link.phase !== "ride";
@@ -298,14 +298,9 @@ export class HillGame {
     this.syncOwn();
   }
 
-  private findMine(): number | null {
-    const who = this.link.drivers.findIndex((driver) => driver === this.link.you);
-    return who < 0 || this.link.snowmen.has(who) ? null : who;
-  }
-
   /** Puts the own figure where the server has it. */
   private syncOwn(): void {
-    this.mine = this.findMine();
+    this.mine = this.link.mine;
     const place = this.mine === null ? null : this.link.placeOf(this.mine);
     if (this.mine === null || !place) return;
     this.own.place(this.mine, place, place.turn, place.epoch, false);
@@ -725,7 +720,7 @@ export class HillGame {
       }
       case "placed":
         // On the lift one sits and looks around; where one stands afterwards is asked for at the top.
-        if (this.ride || happening.who !== this.findMine()) return;
+        if (this.ride || happening.who !== this.link.mine) return;
         this.mine = happening.who;
         this.own.place(happening.who, { x: happening.at[0], y: happening.at[1], z: happening.at[2] }, happening.turn, happening.epoch, link.phase === "playing" || link.phase === "planted");
         link.restart(happening.epoch);
@@ -830,7 +825,7 @@ export class HillGame {
 
   /** The player gets another figure, or none. */
   private changeDriver(): void {
-    const mine = this.findMine();
+    const mine = this.link.mine;
     if (mine === this.mine) return;
     this.mine = mine;
     this.work = null;
@@ -1286,7 +1281,7 @@ export class HillGame {
     const ride = this.ride!;
     ride.draw(dt);
     const share = this.rideShare;
-    if (this.isShort && (share >= 1 || (link.phase === "buying" && this.findMine() !== null))) {
+    if (this.isShort && (share >= 1 || (link.phase === "buying" && this.link.mine !== null))) {
       this.endRide();
       return;
     }
