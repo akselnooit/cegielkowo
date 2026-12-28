@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FightMemory, type FightReplay } from "@/components/arena/fight-replay";
 import { StrikeShow } from "@/components/arena/strike-show";
 import { blockMaterial } from "@/components/cave/block-material";
 import { tileTexture, type Side } from "@/components/cave/block-tiles";
@@ -13,6 +14,8 @@ import { People, type Figure } from "@/components/people/people";
 import { LabelLayer, Sparks } from "@/components/shared/effects";
 import { color, hue } from "@/components/theme/theme";
 import { CHUNK_SIDE, chunksAround, cornerOf, spotOf, type Spot } from "@/lib/cave-grid";
+import { firstBlock } from "@/lib/cave-sight";
+import type { Free } from "@/lib/film-shots";
 import { FULL_LIFE, reached, type AttackId } from "@/lib/duel";
 import type { Hit } from "@/lib/live";
 
@@ -76,6 +79,11 @@ export class CaveScene {
   private way = 0;
   private slow = 0;
   private size = { width: 1, height: 1, ratio: 1 };
+  private readonly fights = new FightMemory();
+  /** A fight the player has won is shown once more, and how far that is. */
+  private replay: { film: FightReplay; seconds: number } | null = null;
+  /** Asked a moment after somebody was beaten: whether the player shall see it once more. */
+  wantsReplay: () => boolean = () => false;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -233,18 +241,34 @@ export class CaveScene {
     const targets = reached(attack, digger, standing).map(({ step }) => step);
     if (targets[0]) digger.heading = Math.atan2(targets[0].x - digger.x, targets[0].z - digger.z);
     digger.start(attack);
-    this.strikes.show(attack, digger, targets);
+    this.strike(attack, digger, targets);
+  }
+
+  /** Shows an attack and remembers it. While a fight is shown once more, everything else has to wait. */
+  private strike(attack: AttackId, { x, y, z, heading }: Pick<Figure, "x" | "y" | "z" | "heading">, targets: readonly Pick<Figure, "x" | "y" | "z">[]): void {
+    if (this.replay) return;
+    const goals = targets.map((goal) => ({ x: goal.x, y: goal.y, z: goal.z }));
+    this.show(() => this.strikes.show(attack, { x, y, z, heading }, goals));
+  }
+
+  private show(what: () => void): void {
+    this.fights.note(this.clock, what);
+    what();
   }
 
   /** What others do in a fight, and what the attack of anybody has done. */
   showAttack(attack: AttackId, by: Figure | null, hits: readonly Hit[], placeOf: (who: number) => Pick<Figure, "x" | "y" | "z"> | undefined): void {
-    if (by) this.strikes.show(attack, by, hits.flatMap(({ who }) => placeOf(who) ?? []));
+    if (by) this.strike(attack, by, hits.flatMap(({ who }) => placeOf(who) ?? []));
+    if (this.replay) return;
     for (const { who, harm, life } of hits) {
       const at = placeOf(who);
       if (!at) continue;
-      const y = at.y ?? 0;
-      this.sparks.burst(at.x, y + 0.9, at.z, life === 0 ? GOLD : STRUCK, life === 0 ? 50 : 16, life === 0 ? 6 : 4);
-      this.labels.float(life === 0 ? "👻" : `-${harm}`, at.x, y + 1.5, at.z, false);
+      const { x, y = 0, z } = at;
+      this.show(() => {
+        this.sparks.burst(x, y + 0.9, z, life === 0 ? GOLD : STRUCK, life === 0 ? 50 : 16, life === 0 ? 6 : 4);
+        this.labels.float(life === 0 ? "👻" : `-${harm}`, x, y + 1.5, z, false);
+      });
+      if (!by && life === 0) this.fights.hasBeaten(who, this.clock);
     }
   }
 
@@ -287,6 +311,52 @@ export class CaveScene {
     this.labels.begin();
     this.drawNames(digger, figures);
     this.labels.drawFloats(dt);
+    if (digger.life === null) return;
+    const film = this.fights.watch(this.clock, [digger.figure, ...near], this.size.height > this.size.width, this.free);
+    if (film && this.wantsReplay()) this.replay = { film, seconds: 0 };
+  }
+
+  get isReplaying(): boolean {
+    return this.replay !== null;
+  }
+
+  /** The replay ends here, whether it has been seen or not. */
+  endReplay(): void {
+    if (!this.replay) return;
+    this.replay = null;
+    this.fights.forget();
+    // The eye behind the figure has another angle than the camera of a film.
+    this.eye.resize(this.size.width, this.size.height);
+  }
+
+  /** How far a camera can go from a place before a block is in the way. */
+  private readonly free: Free = (from, turn, pitch, most) => {
+    const way = { x: Math.sin(turn) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(turn) * Math.cos(pitch) };
+    return Math.max(0.5, Math.min(most, (firstBlock(this.land.blockAt, from, way, most + 0.4)?.far ?? Infinity) - 0.35));
+  };
+
+  /** One picture of the replay. The player is where they were, and `dt` is how much of it passes. */
+  drawReplay(digger: Digger, dt: number): void {
+    const { film, seconds } = this.replay!;
+    this.clock += dt;
+    this.replay!.seconds += dt;
+    const { shot, figures } = film.frame(seconds + dt, seconds);
+    const { camera } = this.eye;
+    camera.fov = shot.fov;
+    camera.updateProjectionMatrix();
+    camera.position.copy(shot.eye);
+    camera.lookAt(shot.look.x, shot.look.y, shot.look.z);
+    camera.updateMatrixWorld();
+    this.point(null);
+    this.people.draw(figures, dt, this.clock, 1);
+    this.sparks.draw(dt);
+    this.strikes.draw(dt);
+    this.render(camera, digger);
+    this.labels.begin();
+    this.drawNames(digger, figures);
+    this.labels.drawFloats(dt);
+    this.labels.veil("#ffffff", 1 - (seconds + dt) / 0.3);
+    if (seconds + dt >= film.seconds) this.endReplay();
   }
 
   /** One picture of the figure in the lift, seen from somewhere else than from behind it. */

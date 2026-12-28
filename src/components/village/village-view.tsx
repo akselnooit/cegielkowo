@@ -18,6 +18,9 @@ import { WhoPlaysButton, WhoPlaysList, WhoPlaysSheet, type Playing } from "@/com
 import { matchStyle } from "@/components/realm/match-style";
 import { RealmPanel } from "@/components/realm/realm-panel";
 import { ask } from "@/components/shared/ask";
+import { FilmFrame } from "@/components/shared/film-frame";
+import { takeFilm } from "@/components/shared/film-log";
+import { FilmMusic } from "@/components/shared/film-music";
 import { startGameLoop } from "@/components/shared/game-loop";
 import { useGameSurface } from "@/components/shared/use-game-surface";
 import { useGames, type Player } from "@/components/shared/use-games";
@@ -34,8 +37,10 @@ import { pl } from "@/i18n/pl";
 import { randomLook, type Look } from "@/lib/avatar";
 import type { ActId } from "@/lib/avatar-moves";
 import type { AttackId } from "@/lib/duel";
+import { filmOfBuilding, type FilmId } from "@/lib/films";
 import type { Present } from "@/lib/live";
 import { GATES, gateFloor, realmBehind, type OtherRealm, type RealmId } from "@/lib/realms";
+import { forget, readStored, store } from "@/lib/storage";
 import { WORTH_COLLECTING, floorOf, freePlot, resourceOf, siteAt, type BuildingId, type Site } from "@/lib/village";
 import type { Home, Neighbour } from "@/lib/world-view";
 
@@ -63,8 +68,22 @@ type Open =
 const LAST_LOOK = 1_500;
 /** Milliseconds until it is dark in the mine, or white in front of the ski jump. */
 const DARK = 420;
+/** The realm the player is on the way to while the page begins anew, and for how many milliseconds that is true. */
+const ARRIVING = "cegielkowo_arriving";
+const ON_THE_WAY = 60_000;
+
+/** The realm the player has just come to, once. */
+function takeArrival(): unknown {
+  const { realm, at } = (readStored(ARRIVING) ?? {}) as { realm?: unknown; at?: unknown };
+  forget(ARRIVING);
+  return typeof at === "number" && Math.abs(Date.now() - at) < ON_THE_WAY ? realm : null;
+}
+
 /** Where the doors lead to. */
 const BEHIND: Record<DoorId, string> = { mine: "/cave", range: "/malinka" };
+
+/** The player as they are seen in a film of their village. */
+const starOf = ({ id, name, look, realm }: Home) => ({ name, look: look ?? randomLook(id), tool: TOOLS[realm] });
 
 /** The village of the player and the world around it: look around, build, and trade with others. */
 export function VillageView({ player, home: firstHome }: { player: Player; home: Home }) {
@@ -94,6 +113,10 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   const [door, setDoor] = useState<DoorId | null>(null);
   /** On the way through such a door: first on foot, and then out of sight. */
   const [leaving, setLeaving] = useState<{ through: DoorId; isInside: boolean } | null>(null);
+  /** A little film is shown, and until it is over there is nothing to press. */
+  const [film, setFilm] = useState<FilmId | null>(null);
+  /** It gets dark before the page begins anew in another realm. */
+  const [isTurning, setIsTurning] = useState(false);
   const board = useBoard(realm === "arena", wins);
   const busy = useRef(false);
   const clockGap = useRef(0);
@@ -101,7 +124,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelsRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<WorldScene | null>(null);
-  const live = useRef({ bricks: 0, asleep: false, touch: null as ((touched: Touched) => void) | null });
+  const live = useRef({ bricks: 0, asleep: false, isReading: false, touch: null as ((touched: Touched) => void) | null });
   const sought = useRef(new Set<number>());
   useGameSurface();
 
@@ -124,6 +147,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
     live.current = {
       bricks: wallet.bricks,
       asleep: open?.what === "brickworks" || ball !== null,
+      isReading: open !== null,
       touch: (touched) => (touched.kind === "plot" ? void touchPlot(touched.plot) : touchVillage(touched.id)),
     };
   });
@@ -153,6 +177,9 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
       return () => cancelAnimationFrame(notice);
     }
     sceneRef.current = scene;
+    scene.onSound = (type) => sounds.play([{ type }]);
+    scene.wantsReplay = () => !live.current.isReading && takeFilm("replay");
+    const music = new FilmMusic(sounds);
     const stop = startGameLoop({
       running: () => true,
       step: () => [],
@@ -160,6 +187,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
       draw: (_, dt) => {
         // Also at a ball the figure is still out there in the world.
         if (scene.walker) link.walk(scene.walker.step);
+        music.play(live.current.asleep ? null : scene.filming, dt);
         if (live.current.asleep) return;
         const others = link.figures(dt);
         const { life } = link;
@@ -171,6 +199,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
         setLooking(scene.lookedAt());
         setInMarket(scene.inMarket);
         setDoor(scene.doorAhead());
+        setFilm(scene.filming);
       },
       afterFrame: () => {},
       end: () => {},
@@ -203,12 +232,23 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
       stopStick();
       observer.disconnect();
       sceneRef.current = null;
+      music.dispose();
       scene.dispose();
     };
-  }, [link]);
+  }, [link, sounds]);
   useEffect(() => {
     sceneRef.current?.show(home, neighbours);
   }, [home, neighbours]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (realm === "home" || takeArrival() !== realm || !takeFilm(realm)) return;
+      // Some browsers allow sounds here without another touch, and the others stay silent.
+      sounds.unlock();
+      sceneRef.current?.showRealm(realm, starOf(firstHome), () => {});
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [realm, firstHome, sounds]);
 
   useEffect(
     () =>
@@ -218,8 +258,9 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
           // The line was broken. Whoever still stands beside a dancer is taken back to the ball at once.
           setBall(null);
         } else if (event.type === "ball") {
+          scene?.stopFilm();
           setOpen(null);
-          setBall({ dancers: event.dancers, since: performance.now() - event.playing });
+          setBall({ dancers: event.dancers, since: performance.now() - event.playing, isOpening: takeFilm("ball") });
         } else if (event.type === "won") {
           setWins((before) => before + 1);
           scene?.showPoints(event.points);
@@ -296,15 +337,23 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
     if (!before || !site || change.amount === 0) return;
     const finishedStep = floorOf(site) > floorOf(before);
     sounds.play([{ type: finishedStep ? "won" : "freed" }]);
-    sceneRef.current?.show(change.home, neighbours);
-    sceneRef.current?.celebrate(plot, finishedStep);
-    if (!finishedStep) return;
+    const scene = sceneRef.current;
+    scene?.show(change.home, neighbours);
     // A finished step is worth watching, so the card makes way for it.
-    setOpen(null);
-    // The lift in a new mine is worth another look at its card.
-    if (site.building === "mine" && floorOf(before) === 0) window.setTimeout(() => setOpen((now) => now ?? { what: "card", plot }), LAST_LOOK);
+    if (finishedStep) setOpen(null);
     const behind = realmBehind(site.building);
-    if (behind && floorOf(before) === 0) window.setTimeout(() => setOpen({ what: "realm", realm: behind }), LAST_LOOK);
+    const goOn = () => {
+      if (!finishedStep || floorOf(before) > 0) return;
+      // The lift in a new mine is worth another look at its card.
+      if (site.building === "mine") setOpen((now) => now ?? { what: "card", plot });
+      if (behind) setOpen({ what: "realm", realm: behind });
+    };
+    const about = finishedStep ? filmOfBuilding(site.building, floorOf(site)) : null;
+    const isShown = about && takeFilm(about, `${site.building}${floorOf(site)}`) && scene?.showBuilding(plot, starOf(change.home), goOn);
+    if (!isShown) {
+      scene?.celebrate(plot, finishedStep);
+      window.setTimeout(goOn, LAST_LOOK);
+    }
     // The server looks at the barracks of a hero when the line opens.
     if (behind === "arena" && realm === "arena") link.reopen();
   }
@@ -338,7 +387,12 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   /** Goes to another realm, or back home. Everything there looks different, so the page begins anew. */
   async function move(goal: RealmId): Promise<boolean> {
     if (!(await send({ action: "move", realm: goal }))) return false;
-    window.location.reload();
+    if (goal !== "home") {
+      sounds.play([{ type: "opened" }]);
+      store(ARRIVING, { realm: goal, at: Date.now() });
+    }
+    setIsTurning(true);
+    window.setTimeout(() => window.location.reload(), DARK);
     return true;
   }
 
@@ -352,10 +406,14 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
     receive(answer.data.home as Home);
     setNeighbours(answer.data.neighbours as Neighbour[]);
     if (!begin) return;
-    // From above one sees the first wagon leave.
     sounds.play([{ type: "won" }]);
     setOpen(null);
-    sceneRef.current?.openMap();
+    const scene = sceneRef.current;
+    const { home: latest, neighbours: around } = answer.data as unknown as { home: Home; neighbours: Neighbour[] };
+    scene?.show(latest, around);
+    // One goes along with the first wagon. Whoever has seen that sees it leave from above.
+    if (takeFilm("trade", id) && scene?.showTrade(id, starOf(latest), openMap)) return;
+    openMap();
   }
 
   /** Shows where somebody is: their figure if they are on foot, and otherwise their village. */
@@ -458,6 +516,13 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
     setWalking(false);
   }
 
+  const hurry = useCallback(
+    (isHurried: boolean) => {
+      sounds.unlock();
+      if (sceneRef.current) sceneRef.current.isHurried = isHurried;
+    },
+    [sounds]
+  );
   const push = useCallback((stick: Stick | null) => {
     const walker = sceneRef.current?.walker;
     if (walker) walker.stick = stick;
@@ -489,6 +554,8 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   const visited = neighbours.find(({ id }) => id === looking);
   const place = atHome ? home.name : (visited?.name ?? null);
   const barracks = gateFloor(home.village, "arena");
+  /** On the way through a door or in a film there is nothing to press. */
+  const isAway = leaving !== null || film !== null;
 
   return (
     <div className="fixed inset-0 z-50 bg-paper text-ink">
@@ -500,7 +567,9 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
         )}
       </div>
 
-      {walking && !leaving && (
+      {film && <FilmFrame film={film} onHurry={hurry} />}
+
+      {walking && !isAway && (
         <WalkControls
           place={place}
           onStick={push}
@@ -522,7 +591,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
         />
       )}
 
-      {door && !leaving && open === null && (
+      {door && !isAway && open === null && (
         <button
           type="button"
           aria-label={door === "mine" ? pl.cave.goDown : pl.malinka.enter}
@@ -535,10 +604,10 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
       )}
       <div
         aria-hidden="true"
-        className={`absolute inset-0 z-40 transition-opacity duration-300 pointer-events-none ${leaving?.through === "range" ? "bg-white" : "bg-shade"} ${leaving?.isInside ? "opacity-100" : "opacity-0"}`}
+        className={`absolute inset-0 z-40 transition-opacity duration-300 pointer-events-none ${leaving?.through === "range" ? "bg-white" : "bg-shade"} ${leaving?.isInside || isTurning ? "opacity-100" : "opacity-0"}`}
       />
 
-      {!walking && !leaving && (
+      {!walking && !isAway && (
         <>
           {/* The same by keyboard and screen reader, which cannot touch the picture. */}
           <ul className="sr-only">
@@ -579,17 +648,19 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
         </>
       )}
 
-      {!leaving && <WhoPlaysButton count={playing.count} onOpen={() => setOpen({ what: "players" })} />}
-      <WhoPlaysList
-        {...playing}
-        own={home.id}
-        realm={realm}
-        onShow={(person) => void showPlayer(person)}
-        onInvite={() => setOpen({ what: "invite" })}
-      />
-      {realm === "arena" && <BoardButton board={board} onOpen={() => setOpen({ what: "board" })} />}
-      {realm === "arena" && board && <BoardSide board={board} own={home.id} />}
-      {realm === "palace" && <BallNotice others={kin.length} walking={walking} onOpen={() => setOpen({ what: "ball" })} />}
+      {!isAway && <WhoPlaysButton count={playing.count} onOpen={() => setOpen({ what: "players" })} />}
+      {!film && (
+        <WhoPlaysList
+          {...playing}
+          own={home.id}
+          realm={realm}
+          onShow={(person) => void showPlayer(person)}
+          onInvite={() => setOpen({ what: "invite" })}
+        />
+      )}
+      {realm === "arena" && !film && <BoardButton board={board} onOpen={() => setOpen({ what: "board" })} />}
+      {realm === "arena" && board && !film && <BoardSide board={board} own={home.id} />}
+      {realm === "palace" && !film && <BallNotice others={kin.length} walking={walking} onOpen={() => setOpen({ what: "ball" })} />}
 
       {open?.what === "board" && <BoardSheet board={board} own={home.id} onClose={() => setOpen(null)} />}
       {open?.what === "ball" && (
@@ -713,7 +784,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
           }}
         />
       )}
-      {home.gifts > 0 && open?.what !== "brickworks" && !ball && <GiftPanel gifts={home.gifts} onOpen={() => void unwrap()} />}
+      {home.gifts > 0 && open?.what !== "brickworks" && !ball && !film && <GiftPanel gifts={home.gifts} onOpen={() => void unwrap()} />}
     </div>
   );
 }

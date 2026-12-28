@@ -7,6 +7,9 @@ const BLUE = color(0xbfe3f4);
 /** White, rosy in the evening light, or heavy and dark. */
 const CLOUD = new THREE.Color(themed(0xffffff, 0xfff3fa, 0x3f5f80));
 const FAR = 150;
+/** Where the haze begins and ends on foot. From higher up one sees further. */
+const HAZE = { from: 45, to: 130, clearer: 2 };
+const EYES = 6;
 
 /** The sky one sees on foot: blue, with white clouds that drift by. From above there is only ground to see. */
 export class Sky {
@@ -16,7 +19,7 @@ export class Sky {
     80,
     false
   );
-  private readonly fog = new THREE.Fog(BLUE, 45, 130);
+  private readonly fog = new THREE.Fog(BLUE, HAZE.from, HAZE.to);
   private readonly puffs: { x: number; y: number; z: number; size: number }[] = [];
   private readonly matrix = new THREE.Matrix4();
 
@@ -42,8 +45,12 @@ export class Sky {
     this.clouds.mesh.visible = on;
   }
 
-  draw(x: number, z: number, clock: number): void {
+  /** `high` is how far the eye is above the ground. */
+  draw(x: number, z: number, high: number, clock: number): void {
     if (!this.clouds.mesh.visible) return;
+    const more = Math.max(0, high - EYES) * HAZE.clearer;
+    this.fog.near = HAZE.from + more;
+    this.fog.far = HAZE.to + more;
     this.clouds.begin();
     for (const puff of this.puffs) {
       // The clouds come back on the other side, wherever one walks.

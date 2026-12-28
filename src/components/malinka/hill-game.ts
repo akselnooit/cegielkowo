@@ -11,7 +11,10 @@ import { Radar } from "@/components/malinka/radar";
 import { RideShow } from "@/components/malinka/ride-show";
 import { FIGURE_TOP } from "@/components/malinka/fighter-model";
 import type { Stick } from "@/components/people/walker";
+import { takeFilm } from "@/components/shared/film-log";
+import { randomLook } from "@/lib/avatar";
 import type { Spot } from "@/lib/cave-grid";
+import { FILM_HURRY, FILM_SECONDS, type FilmId } from "@/lib/films";
 import {
   ARMS,
   FARTHEST,
@@ -19,12 +22,14 @@ import {
   THROW_IDS,
   canHold,
   isThrow,
+  type ArmId,
   shoppingList,
   wayOf,
   type GoodId,
   type Held,
   type ThrowId,
 } from "@/lib/malinka-arms";
+import { JUMP_SCENES, bowTo, hitSight, jumpSight, jumperAt, landedAt } from "@/lib/malinka-film";
 import { groundHeight, groundSlope, jumpLength, TABLE } from "@/lib/malinka-ground";
 import { FIGHTERS, SECONDS, sideTeam, teamOf, type Happening, type SignalId, type Team } from "@/lib/malinka-match";
 import type { HillRecord } from "@/lib/malinka-record";
@@ -35,6 +40,7 @@ import { THROW_STEP, cloudRadius, flightOf, flown, seesThrough, type Flying } fr
 import { middleOfSite, placeAt, zoneAt, type ZoneId } from "@/lib/malinka-places";
 import { LIFT_PACE, LOOP } from "@/lib/malinka-lift";
 import { floorAt } from "@/lib/malinka-walking";
+import { Reel, momentOf, replaySeconds, takesAt, type Clip } from "@/lib/reel";
 import type { LauncherSkin } from "@/lib/skins";
 import { turnBetween } from "@/lib/walking";
 import type { Reward } from "@/lib/wallet";
@@ -52,6 +58,12 @@ const MORE_HELP = { reach: 15, slower: 0.5, pull: 62 };
 /** How fast one turns with the stick alone, in radians a second, and how much of it still goes sideways. */
 const ONE_HAND = { turn: 2.3, aside: 0.3, level: 2.2 };
 const PING_SECONDS = 7;
+/** Seconds that are remembered, those of them around a hit that are shown again, and how long after the round that begins. */
+const HIT_MEMORY = 4;
+const HIT = { before: 1.2, after: 0.9 };
+const REPLAY_AFTER = 1.5;
+/** The number of the jumper in the film; all others have a smaller one. */
+const JUMPER = FIGHTERS;
 const { min, max, abs, hypot, sin, cos, atan2, asin, PI } = Math;
 const DEGREE = PI / 180;
 
@@ -98,6 +110,14 @@ export interface HillReport {
   /** Seconds until the ride is over, targets that were hit, and whether everybody is still introduced. */
   ride: { left: number; hits: number; joins: boolean; isEarly: boolean } | null;
   isBlind: boolean;
+  /** A little film is shown, and until it is over there is nothing to press. */
+  film: FilmId | null;
+}
+
+/** Everybody at a moment: those who still have warmth, and the snowmen. */
+interface Moment {
+  seen: readonly Seen[];
+  snowmen: ReadonlyMap<number, Spot>;
 }
 
 /** Something for the list of what has happened. */
@@ -161,6 +181,17 @@ export class HillGame {
   private size = { width: 1, height: 1, ratio: 1 };
   private game = 0;
   private isReady = false;
+  /** How far the film before the ride is, or null when there is none. It is shown once in every visit at the most. */
+  private opening: number | null = null;
+  private hasOpened = false;
+  /** Whoever holds the button in a film wants to go on. */
+  isHurried = false;
+  /** The last seconds, the hit of the player that is worth another look, and that look itself. */
+  private readonly reel = new Reel<Moment>(HIT_MEMORY);
+  private struck: { by: number; who: number; at: number } | null = null;
+  private best: { clip: Clip<Moment>; by: number; who: number } | null = null;
+  private replayAt: number | null = null;
+  private replay: { clip: Clip<Moment>; by: Spot; beaten: Spot; seconds: number; long: number } | null = null;
   private readonly unfollow: () => void;
 
   constructor(
@@ -230,6 +261,8 @@ export class HillGame {
   private startRide(seconds: number): void {
     this.ride?.dispose();
     this.ride = new RideShow(this.scene.scene);
+    if (!this.hasOpened && takeFilm("jump")) this.opening = 0;
+    this.hasOpened = true;
     this.rideSeconds = seconds;
     this.own.turn = PI - 0.5;
     this.own.tilt = -0.06;
@@ -256,6 +289,7 @@ export class HillGame {
   }
 
   private endRide(): void {
+    this.opening = null;
     this.ride?.dispose();
     this.ride = null;
     this.sounds.ride(null);
@@ -311,7 +345,7 @@ export class HillGame {
   /** Whether the own figure can run and shoot. */
   private get isFree(): boolean {
     const { phase } = this.link;
-    return this.mine !== null && !this.ride && (phase === "playing" || phase === "planted" || phase === "over");
+    return this.mine !== null && !this.ride && !this.replay && (phase === "playing" || phase === "planted" || phase === "over");
   }
 
   steer(stick: Stick | null, at: { x: number; y: number } | null): void {
@@ -338,7 +372,17 @@ export class HillGame {
     this.lookedFor = 0.12;
   }
 
+  /** Whoever wants to do something does not have to watch any longer. True when there was a replay. */
+  private endReplay(): boolean {
+    if (!this.replay) return false;
+    this.replay = null;
+    this.isHurried = false;
+    this.scene.effects.clear();
+    return true;
+  }
+
   shoot(isPressed: boolean): void {
+    if (isPressed && this.endReplay()) return;
     if (isPressed && this.mine === null && !this.ride) {
       this.watchNext(1);
       return;
@@ -348,6 +392,7 @@ export class HillGame {
   }
 
   tap(): void {
+    if (this.endReplay()) return;
     if (this.mine === null && !this.ride) {
       this.watchNext(1);
       return;
@@ -356,6 +401,7 @@ export class HillGame {
   }
 
   jump(isPressed: boolean): void {
+    if (isPressed && this.endReplay()) return;
     this.wants.jumps = isPressed;
     if (isPressed && this.work) this.rest();
   }
@@ -536,6 +582,9 @@ export class HillGame {
     if (!own.scoped) this.scene.effects.breath(from);
     const eyes = own.eyes;
     const rivals = link.figures().filter((seen) => seen.team !== teamOf(this.mine!));
+    const ends: Spot[] = [];
+    const [who, hands] = [this.mine, this.handsNow()];
+    this.note(() => this.showFlight(who, shot.arm, hands, ends));
     for (const way of shot.ways) {
       const wall = firstStruck(eyes, way, FARTHEST);
       let far = wall?.far ?? FARTHEST;
@@ -545,6 +594,7 @@ export class HillGame {
         if (hit && hit.far < far) [far, isRival] = [hit.far, true];
       }
       const end = { x: eyes.x + way.x * far, y: eyes.y + way.y * far, z: eyes.z + way.z * far };
+      ends.push(end);
       this.scene.effects.streak(from, end);
       if (wall && !isRival) this.splash(end, facing(wall, end), !wall.solid);
       // In the air it comes apart by itself.
@@ -559,7 +609,7 @@ export class HillGame {
 
   private fireAtTargets(): void {
     const { ride, own } = this;
-    if (!ride || this.clock < this.restedAt) return;
+    if (!ride || this.opening !== null || this.clock < this.restedAt) return;
     this.restedAt = this.clock + 0.17;
     const view = this.rideView();
     const way = wayOf(own.turn, own.tilt);
@@ -667,6 +717,7 @@ export class HillGame {
         return;
       case "ended": {
         const isWon = happening.winner === link.team;
+        this.replayAt = this.clock + REPLAY_AFTER;
         this.scene.scenery.cheer(1.2);
         sounds.play(isWon ? "won" : "lost");
         this.tell.turn(happening);
@@ -683,7 +734,7 @@ export class HillGame {
         this.changeDriver();
         return;
       case "shot":
-        if (happening.who === mine || this.ride) return;
+        if (happening.who === mine || this.ride || this.replay) return;
         this.showShot(happening);
         return;
       case "hit":
@@ -757,7 +808,10 @@ export class HillGame {
   private enter(happening: Extract<Happening, { type: "phase" }>): void {
     const { sounds } = this;
     this.work = null;
+    if (happening.phase !== "over") this.endReplay();
     if (happening.phase === "buying") {
+      this.replayAt = this.struck = this.best = null;
+      this.reel.forget();
       this.renew();
       this.scene.effects.clear();
       this.scene.effects.showCannon(null, false, 0, 0, 0);
@@ -796,6 +850,7 @@ export class HillGame {
     sounds.shot(arm, { x: seen.x, y: seen.y + 1.4, z: seen.z });
     scene.recoil(who);
     if (ends.length === 0) return;
+    this.note(() => this.showFlight(who, arm, seen.hands, ends.map(([x, y, z]) => ({ x, y, z }))));
     const muzzle = scene.muzzleOf(who, seen.hands)?.clone() ?? new THREE.Vector3(seen.x, seen.y + 1.35, seen.z);
     scene.effects.breath(muzzle);
     const others = link.figures();
@@ -832,7 +887,12 @@ export class HillGame {
       return;
     }
     const seen = link.figure(who);
-    if (seen) this.scene.effects.hit(isHead ? headOf(seen) : chestOf(seen), isHead);
+    if (seen) {
+      const at = isHead ? headOf(seen) : chestOf(seen);
+      const show = () => this.scene.effects.hit(at, isHead);
+      this.note(show);
+      if (!this.replay) show();
+    }
     if (by === mine) {
       this.labels.strike(isHead, false);
       sounds.play(isHead ? "headHit" : "hit");
@@ -856,15 +916,160 @@ export class HillGame {
     }
     const place = link.snowmen.get(who) ?? at;
     if (place) {
-      this.scene.effects.snowIn(place);
-      sounds.play("snowed", place);
+      const spot = { ...place };
+      const show = () => {
+        this.scene.effects.snowIn(spot);
+        sounds.play("snowed", spot);
+      };
+      this.note(show);
+      show();
     }
     if (by !== null && by === mine) {
+      this.struck = { by, who, at: this.clock };
       this.labels.strike(happening.head, true);
       sounds.play("outDone");
     }
     this.tell.news({ type: "out", who, by, with: happening.with, head: happening.head, helper: happening.helper });
     if (this.mine === null && who === this.watched) this.watched = this.firstToWatch(null);
+  }
+
+  // Once more ------------------------------------------------------------------------------------------------------------
+
+  private note(show: () => void): void {
+    if (!this.replay && !this.ride) this.reel.note(this.clock, show);
+  }
+
+  /** The snowballs of a shot, seen from outside. */
+  private showFlight(who: number, arm: ArmId, hands: Seen["hands"], ends: readonly Spot[]): void {
+    const { scene, sounds } = this;
+    const muzzle = scene.muzzleOf(who, hands)?.clone();
+    if (!muzzle) return;
+    scene.recoil(who);
+    sounds.shot(arm, muzzle);
+    scene.effects.breath(muzzle);
+    for (const end of ends) scene.effects.streak(muzzle, end);
+  }
+
+  /** The figure of the player as the others see it. */
+  private ownSeen(who: number): Seen {
+    const { runner, turn, tilt, reloadAt } = this.own;
+    const { x, y, z, crouch, speedX, speedZ, stands } = runner;
+    const flags = (stands ? FLAG.stands : 0) | (reloadAt !== null ? FLAG.reloads : 0) | (this.work ? FLAG.works : 0);
+    return { who, team: teamOf(who), x, y, z, turn, tilt, crouch, speedX, speedZ, flags, hands: this.handsNow() };
+  }
+
+  /** Remembers this moment, and keeps the last hit of the player for the end of the round. */
+  private remember(others: readonly Seen[]): void {
+    const { reel, clock, link, struck } = this;
+    if (reel.isDue(clock)) reel.keep(clock, { seen: this.mine === null ? others : [...others, this.ownSeen(this.mine)], snowmen: new Map(link.snowmen) });
+    if (!struck || clock < struck.at + HIT.after) return;
+    const clip = reel.cut(struck.at, HIT.before, HIT.after);
+    if (clip) this.best = { clip, by: struck.by, who: struck.who };
+    this.struck = null;
+  }
+
+  /** After the round the player sees their last hit once more, if there was one and nothing has to be done any more. */
+  private beginReplay(): void {
+    const { best, link } = this;
+    this.replayAt = this.best = null;
+    if (!best || link.phase !== "over") return;
+    const { before } = takesAt(best.clip, best.clip.top);
+    const by = before.seen.find(({ who }) => who === best.by);
+    const beaten = before.seen.find(({ who }) => who === best.who) ?? before.snowmen.get(best.who);
+    if (!by || !beaten || !takeFilm("replay")) return;
+    this.scene.effects.clear();
+    this.isHurried = false;
+    this.shake = 0;
+    this.replay = { clip: best.clip, by: { x: by.x, y: by.y, z: by.z }, beaten: { x: beaten.x, y: beaten.y, z: beaten.z }, seconds: 0, long: replaySeconds(best.clip) };
+  }
+
+  /** As far as one can go from one place to another before something is in the way. */
+  private readonly most = (from: Spot, to: Spot): Spot => {
+    const { way, far } = wayTo(from, to);
+    const free = max(0.3, (firstStruck(from, way, far + 0.3)?.far ?? far + 0.3) - 0.3);
+    return { x: from.x + way.x * free, y: from.y + way.y * free, z: from.z + way.z * free };
+  };
+
+  private drawReplay(dt: number): void {
+    const { link, labels } = this;
+    const replay = this.replay!;
+    const { clip, by, beaten } = replay;
+    const passed = dt * (this.isHurried ? FILM_HURRY : 1);
+    const last = replay.seconds === 0 ? -Infinity : momentOf(clip, replay.seconds);
+    replay.seconds += passed;
+    const at = momentOf(clip, replay.seconds);
+    const { before, after, share } = takesAt(clip, at);
+    const seen = before.seen.map((one) => {
+      const next = after.seen.find(({ who }) => who === one.who) ?? one;
+      const mix = (key: "x" | "y" | "z" | "tilt" | "crouch") => one[key] + (next[key] - one[key]) * share;
+      return { ...one, x: mix("x"), y: mix("y"), z: mix("z"), tilt: mix("tilt"), crouch: mix("crouch"), turn: one.turn + turnBetween(one.turn, next.turn) * share };
+    });
+    const { eye, look } = hitSight(by, beaten, at - clip.top, this.most);
+    const view = this.viewFrom(eye, look);
+    this.scene.showSnowmen(before.snowmen, teamOf, (who) => !link.people[who]);
+    // In slow motion the snow in the air is slow as well.
+    const pace = replay.seconds < replay.long ? (at - max(last, clip.from)) / max(0.0001, passed) : 1;
+    this.scene.draw({
+      view,
+      fighters: seen.map((one) => this.shown(one)),
+      hands: null,
+      clouds: [],
+      thrown: [],
+      cannon: link.cannon,
+      hurry: 0,
+      rope: (this.clock * LIFT_PACE) % LOOP,
+      now: this.now,
+      clock: this.clock,
+      dt: passed * min(1, max(0.2, pace)),
+    });
+    for (const cue of clip.cues) if (cue.at > last && cue.at <= at) cue.show();
+    this.sounds.listen(view.eye, view.turn);
+    this.sounds.goOn({ wind: 0, cannon: 0, joy: this.scene.scenery.cheering });
+    labels.layer.begin();
+    labels.layer.veil("#ffffff", 1 - replay.seconds / 0.3);
+    this.report();
+    if (replay.seconds >= replay.long) this.endReplay();
+  }
+
+  private viewFrom(eye: Spot, look: Spot): View {
+    const { way } = wayTo(eye, look);
+    return { eye, turn: atan2(way.x, way.z), tilt: asin(way.y), roll: 0, zoom: 1 };
+  }
+
+  /** The film before the ride: somebody jumps from the real edge, and then the camera flies to the chair of the player. */
+  private openWith(seat: View, dt: number): { view: View; jumper: ShownFighter; metres: number | null } | null {
+    if (this.opening === null) return null;
+    const long = FILM_SECONDS.jump;
+    const before = this.opening;
+    const seconds = (this.opening = before + dt * (this.isHurried ? FILM_HURRY : 1));
+    if (seconds >= long) {
+      this.opening = null;
+      this.isHurried = false;
+      return null;
+    }
+    const { leaves, lands } = JUMP_SCENES;
+    const { x, y, z, speed, flies } = jumperAt(seconds);
+    if (before < leaves && seconds >= leaves) this.scene.scenery.cheer(1.2);
+    if (before < lands && seconds >= lands) {
+      this.scene.effects.snowIn({ x, y: y - 0.8, z });
+      this.scene.scenery.cheer(1.4);
+      this.sounds.play("landing");
+      this.sounds.play("target");
+    }
+    const { eye, look } = jumpSight(seconds);
+    const from = this.viewFrom(eye, look);
+    const share = landedAt(seconds, long);
+    const view: View = {
+      eye: bowTo(eye, seat.eye, share),
+      turn: from.turn + turnBetween(from.turn, seat.turn) * share,
+      tilt: from.tilt + (seat.tilt - from.tilt) * share,
+      roll: seat.roll * share,
+      zoom: 1,
+    };
+    const flags = flies ? 0 : FLAG.stands;
+    const seen: Seen = { who: JUMPER, team: 1, x, y, z, turn: 0, tilt: 0, crouch: flies ? 0 : 1, speedX: 0, speedZ: speed, flags, hands: "flake" };
+    const jumper: ShownFighter = { seen, look: randomLook(this.link.seed % 997), launcher: "launcher-classic", skis: flies ? "air" : "track" };
+    return { view, jumper, metres: seconds > leaves ? jumpLength(min(z, jumperAt(lands).z)) : null };
   }
 
   private showJump(who: number, metres: number): void {
@@ -995,6 +1200,12 @@ export class HillGame {
       link.flush();
       return;
     }
+    if (this.replayAt !== null && this.clock >= this.replayAt) this.beginReplay();
+    if (this.replay) {
+      this.drawReplay(dt);
+      link.flush();
+      return;
+    }
     const seen = link.figures();
     this.aimAt(seen, dt);
     if (this.isFree) this.pullTrigger();
@@ -1007,6 +1218,7 @@ export class HillGame {
     this.shake = max(0, this.shake - dt * 2.8);
     const view = isMine ? this.ownView() : this.watchView(dt);
     const others = seen.filter(({ who }) => who !== this.mine);
+    this.remember(others);
     this.walkAlong(others, dt);
     this.scene.showSnowmen(link.snowmen, teamOf, (who) => link.people[who] === null || link.people[who] === undefined);
     this.scene.showDrops(link.drops);
@@ -1078,14 +1290,19 @@ export class HillGame {
       this.endRide();
       return;
     }
-    const view = this.rideView();
+    const seat = this.rideView();
+    const opening = this.openWith(seat, dt);
+    const view = opening?.view ?? seat;
     const riders = ride.riders(min(1, share), link.you, () => "flake", this.clock);
     const [turned, tilted] = [turnBetween(this.lastLook.turn, own.turn), own.tilt - this.lastLook.tilt];
     this.lastLook = { turn: own.turn, tilt: own.tilt };
     this.scene.draw({
       view,
-      fighters: riders.map((rider) => ({ seen: rider, look: link.people[rider.who]?.look ?? null, launcher: this.launcherOf(rider.who) })),
-      hands: { speed: 0, stands: true, turned, tilted, isScoped: false, works: false, crouch: 0 },
+      fighters: [
+        ...riders.map((rider) => ({ seen: rider, look: link.people[rider.who]?.look ?? null, launcher: this.launcherOf(rider.who) })),
+        ...(opening ? [opening.jumper] : []),
+      ],
+      hands: opening ? null : { speed: 0, stands: true, turned, tilted, isScoped: false, works: false, crouch: 0 },
       clouds: [],
       thrown: [],
       cannon: { state: "carried", by: 0 },
@@ -1097,9 +1314,16 @@ export class HillGame {
     });
     this.scene.scenery.screen.show(this.screenNews());
     this.sounds.listen(view.eye, view.turn);
-    this.sounds.goOn({ wind: 0.12, cannon: 0, joy: 0 });
+    this.sounds.goOn({ wind: opening ? 0.4 : 0.12, cannon: 0, joy: opening ? this.scene.scenery.cheering : 0 });
     this.sounds.ride(dt);
     labels.layer.begin();
+    if (opening) {
+      if (opening.metres !== null && landedAt(this.opening ?? 0, FILM_SECONDS.jump) < 0.5) labels.metres(opening.metres, (this.opening ?? 0) >= JUMP_SCENES.lands);
+      labels.layer.veil("#ffffff", 1 - ride.age / 0.9);
+      this.report();
+      this.arrive();
+      return;
+    }
     if (!this.isEarly || this.size.width > this.size.height) for (const rider of riders) this.nameOf(rider, view.eye, 40);
     labels.crosshair({ up: 0, right: 0, wide: 0.6 }, false, true);
     labels.answers(view.eye, view.turn, dt);
@@ -1313,6 +1537,7 @@ export class HillGame {
       watched: watched === null ? null : { who: watched, canSteer: this.canSteer(watched) },
       ride: ride && { left: max(0, Math.ceil(this.isShort ? this.rideSeconds - ride.age : link.until - this.now)), hits: ride.hits.size, joins: this.isShort, isEarly: this.isEarly },
       isBlind: this.blindUntil > this.now,
+      film: this.replay ? "replay" : this.opening !== null ? "jump" : null,
     };
     const summary = JSON.stringify(report);
     if (summary === this.reported) return;

@@ -39,6 +39,8 @@ export interface ShownFighter {
   /** Null for the body of a robot. */
   look: Look | null;
   launcher: LauncherSkin;
+  /** For somebody in a film; for all others the hill tells whether they have boards under their feet. */
+  skis?: Stand["skis"];
 }
 
 /** From where one looks at the hill. */
@@ -184,13 +186,13 @@ export class HillScene {
   private drawFighters(fighters: readonly ShownFighter[], dt: number, clock: number): void {
     for (const { model } of this.fighters.values()) model.root.visible = false;
     let blobs = 0;
-    for (const { seen, look, launcher } of fighters) {
+    for (const { seen, look, launcher, skis = skisOf(seen) } of fighters) {
       const { who, team, x, y, z, turn, tilt, crouch, speedX, speedZ, flags, hands } = seen;
       const model = this.modelOf(who, team, look);
       model.root.visible = true;
       model.take(hands, launcher);
       model.place(
-        { x, y, z, turn, tilt, crouch, speedX, speedZ, stands: (flags & FLAG.stands) > 0, reloads: (flags & FLAG.reloads) > 0, works: (flags & FLAG.works) > 0, skis: skisOf(seen) },
+        { x, y, z, turn, tilt, crouch, speedX, speedZ, stands: (flags & FLAG.stands) > 0, reloads: (flags & FLAG.reloads) > 0, works: (flags & FLAG.works) > 0, skis },
         dt,
         clock + who
       );

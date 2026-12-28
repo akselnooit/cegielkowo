@@ -18,6 +18,8 @@ export interface BallNews {
   dancers: Dancers;
   /** When the music began, on the clock of this page. */
   since: number;
+  /** One sees the whole hall before one stands on the floor. */
+  isOpening: boolean;
 }
 
 /** So many hits of the beat in a row make a shower of stars. */
@@ -53,6 +55,7 @@ export function BallView({
   const musicRef = useRef<TuneMusic | null>(null);
   const streak = useRef(0);
   const [failed, setFailed] = useState(false);
+  const [isOpening] = useState(ball.isOpening);
   const live = useRef({ since: ball.since, dancers: [] as Dancer[] });
 
   useEffect(() => {
@@ -69,7 +72,7 @@ export function BallView({
     if (!stage || !canvas || !labels) return;
     let scene: BallScene;
     try {
-      scene = new BallScene(canvas, labels);
+      scene = new BallScene(canvas, labels, isOpening);
     } catch {
       const notice = requestAnimationFrame(() => setFailed(true));
       return () => cancelAnimationFrame(notice);
@@ -105,7 +108,7 @@ export function BallView({
       musicRef.current = null;
       scene.dispose();
     };
-  }, [link, sounds]);
+  }, [link, sounds, isOpening]);
 
   useEffect(
     () => link.follow((event) => event.type === "act" && isDance(event.act) && sceneRef.current?.dance(event.who, event.act)),

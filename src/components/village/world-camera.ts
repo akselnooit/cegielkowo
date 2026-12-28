@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { Shot } from "@/lib/film-shots";
 import { PLOT_GAP, placeOf } from "@/lib/village";
 import { VILLAGE_EDGE, WORLD_GAP, type Point } from "@/lib/world";
 
@@ -10,6 +11,8 @@ const MAP_TILT = 1.2;
 /** On foot the eye is behind the figure, a little above its head, and sees more to the sides. */
 const AFOOT = { distance: 6.6, pitch: 0.36, height: 1.05, fov: { upright: 66, wide: 50 } };
 const FLIGHT_SECONDS = 0.9;
+/** On foot and in a film as much of the world is drawn as if one looked at it from here. */
+const CLOSE_BY = 26;
 const FOV = 36;
 /** Half of the widest view: about seven villages side by side. */
 const WIDEST = WORLD_GAP * 3.6;
@@ -39,6 +42,8 @@ export class WorldCamera {
   private height = 1;
   private readonly half = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
   private afoot: { x: number; z: number; turn: number; distance: number } | null = null;
+  /** Where the camera of a film is, as long as there is one. */
+  private film: Shot | null = null;
   /** Seconds left of the flight down to the figure or back up, and where it began. */
   private flight = 0;
   private readonly start = { eye: new THREE.Vector3(), look: new THREE.Vector3(), fov: FOV };
@@ -86,7 +91,7 @@ export class WorldCamera {
   }
 
   get view(): Readonly<View> {
-    return this.now;
+    return this.film ? { x: this.film.look.x, z: this.film.look.z, distance: CLOSE_BY } : this.now;
   }
 
   get isAfoot(): boolean {
@@ -113,7 +118,13 @@ export class WorldCamera {
   private place(): void {
     const { eye, look, camera } = this;
     let fov = FOV;
-    if (this.afoot) {
+    if (this.film) {
+      eye.copy(this.film.eye);
+      look.copy(this.film.look);
+      fov = this.film.fov;
+      camera.near = 0.2;
+      camera.far = 260;
+    } else if (this.afoot) {
       const { x, z, turn, distance } = this.afoot;
       const back = distance * Math.cos(AFOOT.pitch);
       eye.set(x - Math.sin(turn) * back, AFOOT.height + distance * Math.sin(AFOOT.pitch), z - Math.cos(turn) * back);
@@ -161,9 +172,27 @@ export class WorldCamera {
     // In front of a wall at once, and back only slowly, so that corners do not make the picture jump.
     const distance = wanted < before ? wanted : before + (wanted - before) * Math.min(1, dt * 2);
     this.afoot = { x, z, turn, distance };
-    this.now = { x, z, distance: 26 };
+    this.now = { x, z, distance: CLOSE_BY };
     this.flight = Math.max(0, this.flight - dt);
     this.place();
+  }
+
+  /** One picture of a film. The camera flies to the first one, unless the film begins somewhere else. */
+  show(shot: Shot, dt: number, isElsewhere: boolean): void {
+    if (!this.film) {
+      this.flight = 0;
+      if (!isElsewhere) this.takeOff();
+    }
+    this.film = shot;
+    this.flight = Math.max(0, this.flight - dt);
+    this.place();
+  }
+
+  /** The film is over, and the camera flies back to where the player was. */
+  release(): void {
+    if (!this.film) return;
+    this.takeOff();
+    this.film = null;
   }
 
   /** The line of sight from the head of the figure to the eye, for finding out what is in the way. */

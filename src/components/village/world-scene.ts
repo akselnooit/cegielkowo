@@ -1,10 +1,12 @@
 import * as THREE from "three";
+import { FightMemory } from "@/components/arena/fight-replay";
 import { StrikeShow } from "@/components/arena/strike-show";
 import { HEAD_TOP, type Tool } from "@/components/people/avatar-model";
 import { People, type Figure } from "@/components/people/people";
 import { Walker } from "@/components/people/walker";
-import { CreatureBatch } from "@/components/shared/creature-figure";
+import { CREATURE_COLORS, CreatureBatch } from "@/components/shared/creature-figure";
 import { LabelLayer, Sparks, type ScreenPoint } from "@/components/shared/effects";
+import { Fireworks } from "@/components/shared/fireworks";
 import { PartBatch } from "@/components/shared/part-batch";
 import { color, hue, themed } from "@/components/theme/theme";
 import { MapBuildings } from "@/components/village/map-buildings";
@@ -15,14 +17,19 @@ import { PetShapes } from "@/components/village/village-pets";
 import { LOADS, MOST_VISITED, VillageModel } from "@/components/village/village-model";
 import { MOST_WAGONS, Wagons, type Trip } from "@/components/village/wagons";
 import { WorldCamera } from "@/components/village/world-camera";
+import { BuildingFilm, RealmFilm, TradeFilm, type Frame, type Stage, type Star, type WorldFilm } from "@/components/village/world-film";
 import { MEADOW, WorldGround } from "@/components/village/world-ground";
 import type { Look } from "@/lib/avatar";
 import { MEETING } from "@/lib/ball";
 import { FULL_LIFE, reached, type AttackId } from "@/lib/duel";
+import type { Free } from "@/lib/film-shots";
+import { FILM_HURRY, filmOfBuilding, type FilmId } from "@/lib/films";
 import type { Hit, Step } from "@/lib/live";
+import { GATES, type OtherRealm } from "@/lib/realms";
 import { arrivalAt } from "@/lib/travel";
 import { TRIP_SECONDS, inStore, settled, tripsMade } from "@/lib/trade";
 import {
+  PLOT_GAP,
   WORTH_COLLECTING,
   construction,
   floorOf,
@@ -71,6 +78,11 @@ const NAME_DISTANCE = 45;
 /** For so many seconds the eye stays on somebody whom the player wants to see. */
 const SPOT_SECONDS = 6;
 const SPOT_DISTANCE = 20;
+/** What is this close to the middle of a plot stands on it. */
+const ON_THE_PLOT = 2.4;
+/** Roofs are in nobody's way on foot, but a camera has to look past them: how far they stand out, and how high they are. */
+const EAVES = 0.35;
+const ROOF = 0.9;
 
 /** What the creatures of the other styles dream of, wherever they stand. */
 const DREAMS = themed([], ["💖", "👑", "🎀", "👛", "💄", "👠", "🦄", "💎", "🌸"], ["⚔️", "🛡️", "💎", "🔮", "🐉", "🏹", "📜", "🔥", "⚡"]);
@@ -103,6 +115,9 @@ const THOUGHTS: Record<BuildingId, string> = {
   range: "🎯",
   castle: "👑",
 };
+
+/** How high buildings are at each of their steps, more or less: high enough for the camera of a film. */
+const tallOf = (floor: number) => 1.6 + floor * 0.45;
 
 /** How far the stick goes, in pixels. */
 export const STICK_RADIUS = 58;
@@ -171,6 +186,14 @@ export class WorldScene {
   /** Somebody on foot whom the eye follows for a moment. */
   private spotted: { who: number; left: number } | null = null;
   private readonly strikes: StrikeShow;
+  private readonly fireworks: Fireworks;
+  /** The film that is shown right now, how far it is, and what happens after it. */
+  private film: { play: (seconds: number, before: number, dt: number) => Frame; id: FilmId; seconds: number; long: number; isElsewhere: boolean; onDone: () => void } | null = null;
+  /** Whoever holds the button in a film wants to go on. */
+  isHurried = false;
+  private readonly fights = new FightMemory();
+  /** For the sounds of a film, see `game-sounds.ts`. */
+  onSound: (type: string) => void = () => {};
   /** Where the figure was when the player began to look from above. */
   private left: Step | null = null;
   /** The figure is on its way through a door and does not listen to anybody. */
@@ -203,6 +226,7 @@ export class WorldScene {
     this.wagons = this.keep(new Wagons(this.scene));
     this.people = this.keep(new People(this.scene));
     this.strikes = this.keep(new StrikeShow(this.scene));
+    this.fireworks = this.keep(new Fireworks(this.scene));
     this.sky = this.keep(new Sky(this.scene, MEADOW));
     this.keep(this.shapes);
   }
@@ -220,8 +244,13 @@ export class WorldScene {
     this.view.resize(width, height);
   }
 
+  /** The eye is close to the ground: on foot, or in a film. */
+  private get isLow(): boolean {
+    return this.walker !== null || this.film !== null;
+  }
+
   private get isFull(): boolean {
-    return this.walker !== null || this.view.scale >= FULL_VIEW;
+    return this.isLow || this.view.scale >= FULL_VIEW;
   }
 
   // What there is in the world ---------------------------------------------------------------------------
@@ -403,19 +432,38 @@ export class WorldScene {
     const targets = reached(attack, walker, standing).map(({ step }) => step);
     if (targets[0]) walker.heading = Math.atan2(targets[0].x - walker.x, targets[0].z - walker.z);
     walker.start(attack);
-    this.strikes.show(attack, walker, targets);
+    this.strike(attack, walker, targets);
+  }
+
+  /** Shows an attack, and remembers it for a replay. While there is one, everything else has to wait. */
+  private strike(attack: AttackId, from: Point & { heading: number }, targets: readonly Point[]): void {
+    if (this.film) return;
+    const place = { x: from.x, z: from.z, heading: from.heading };
+    const goals = targets.map(({ x, z }) => ({ x, z }));
+    const show = () => this.strikes.show(attack, place, goals);
+    this.fights.note(this.clock, show);
+    show();
   }
 
   /** What others do in a fight, and what the attack of anybody has done. */
   showAttack(attack: AttackId, by: number | null, hits: readonly Hit[], me: number, others: readonly Figure[]): void {
     const placeOfWho = (who: number) => (who === me ? this.walker : others.find((other) => other.who === who));
     const from = by === null ? null : placeOfWho(by);
-    if (from) this.strikes.show(attack, from, hits.flatMap(({ who }) => placeOfWho(who) ?? []));
+    // Whoever is hit has to be able to run away at once.
+    if (this.film?.id === "replay" && hits.some(({ who }) => who === me)) this.stopFilm();
+    if (from) this.strike(attack, from, hits.flatMap(({ who }) => placeOfWho(who) ?? []));
+    if (this.film) return;
     for (const { who, harm, life } of hits) {
       const at = placeOfWho(who);
       if (!at) continue;
-      this.sparks.burst(at.x, 0.9, at.z, life === 0 ? GOLD : STRUCK, life === 0 ? 50 : 16, life === 0 ? 6 : 4);
-      this.labels.float(life === 0 ? "👻" : `-${harm}`, at.x, 1.5, at.z, false);
+      const { x, z } = at;
+      const show = () => {
+        this.sparks.burst(x, 0.9, z, life === 0 ? GOLD : STRUCK, life === 0 ? 50 : 16, life === 0 ? 6 : 4);
+        this.labels.float(life === 0 ? "👻" : `-${harm}`, x, 1.5, z, false);
+      };
+      this.fights.note(this.clock, show);
+      show();
+      if (by === null && life === 0) this.fights.hasBeaten(who, this.clock);
     }
   }
 
@@ -431,6 +479,8 @@ export class WorldScene {
   }
 
   endWalk(): void {
+    this.stopFilm();
+    this.fights.forget();
     this.left = this.walker?.step ?? this.left;
     this.walker = null;
     this.stickAt = null;
@@ -492,6 +542,134 @@ export class WorldScene {
     return Math.max(Math.abs(dx), Math.abs(dz)) < VILLAGE_EDGE + 4 ? { kind: "village", id: settlement.id } : null;
   }
 
+  // Films ------------------------------------------------------------------------------------------------
+
+  /** The film that is shown right now. */
+  get filming(): FilmId | null {
+    return this.film?.id ?? null;
+  }
+
+  private start(film: WorldFilm, onDone: () => void): void {
+    this.begin(film.id, film.seconds, film.isElsewhere, (seconds, before) => film.frame(seconds, before, this.stage), onDone);
+  }
+
+  private begin(id: FilmId, long: number, isElsewhere: boolean, play: (seconds: number, before: number, dt: number) => Frame, onDone: () => void): void {
+    this.stopFilm();
+    this.forgetSpotted();
+    this.isHurried = false;
+    this.film = { id, seconds: 0, long, isElsewhere, play, onDone };
+    this.sky.show(true);
+  }
+
+  /** The film ends here, whether it has been seen or not, and the game goes on. */
+  stopFilm(): void {
+    if (!this.film) return;
+    const { onDone } = this.film;
+    this.film = null;
+    this.fireworks.clear();
+    for (const model of this.models.values()) model.settle();
+    this.view.release();
+    this.sky.show(this.walker !== null);
+    onDone();
+  }
+
+  /** The first wagon to another village. False when there is no way there. */
+  showTrade(partner: number, star: Star, onDone: () => void): boolean {
+    const way = this.home && this.ways.get(`${this.home.id}/${partner}`);
+    if (!way) return false;
+    this.start(new TradeFilm(way, star, this.free), onDone);
+    return true;
+  }
+
+  /** A building puts itself together. False when it is not one of those that have a film. */
+  showBuilding(plot: number, star: Star, onDone: () => void): boolean {
+    const site = this.home?.village.find((other) => other.plot === plot);
+    const model = this.home && this.models.get(this.home.id);
+    const id = site && filmOfBuilding(site.building, floorOf(site));
+    if (!site || !model || !id) return false;
+    this.start(new BuildingFilm(id, model, plot, this.inVillage(plot), tallOf(floorOf(site)), star, this.free), onDone);
+    return true;
+  }
+
+  /** The first look at a realm, in front of the building that leads there. */
+  showRealm(realm: OtherRealm, star: Star, onDone: () => void): boolean {
+    const gate = this.home?.village.find(({ building }) => building === GATES[realm]);
+    if (!gate) return false;
+    const { x, z } = this.inVillage(gate.plot);
+    this.start(new RealmFilm(realm, { x, z: z + PLOT_GAP / 2 }, star, this.free), onDone);
+    return true;
+  }
+
+  /** The place of a plot of the own village in the world. */
+  private inVillage(plot: number): Point {
+    const [middle, place] = [this.ownMiddle, placeOf(plot)];
+    return { x: middle.x + place.x, z: middle.z + place.z };
+  }
+
+  /** Asked a moment after somebody was beaten: whether the player shall see it once more. */
+  wantsReplay: () => boolean = () => false;
+
+  /** Remembers this picture, and shows the last fight once more when it is time for that. */
+  private remember(figures: readonly Figure[]): void {
+    if (!this.walker || this.walker.life === null) return;
+    const replay = this.fights.watch(this.clock, figures, this.stage.isUpright, this.free);
+    if (!replay || this.doorWalk || !this.wantsReplay()) return;
+    const stage = { ...replay.middle, wide: 5.5, deep: 5.5 };
+    const play = (seconds: number, before: number) => ({ ...replay.frame(seconds, before), stage, veil: Math.max(0, 1 - seconds / 0.3) });
+    this.begin("replay", replay.seconds, true, play, () => this.fights.forget());
+  }
+
+  /** How far the camera of a film can go from a place. What stands on the place itself is what one looks at. */
+  private readonly free: Free = (from, turn, pitch, most) => {
+    const walls = this.wallsAround(from)
+      .filter(({ left, right, back, front }) => Math.max(Math.abs((left + right) / 2 - from.x), Math.abs((back + front) / 2 - from.z)) > ON_THE_PLOT)
+      .map(({ left, right, back, front, top }) => ({ left: left - EAVES, right: right + EAVES, back: back - EAVES, front: front + EAVES, top: top + ROOF }));
+    const flat = Math.cos(pitch) * most;
+    return (Math.max(0.5, clearSight(from, turn, from.y, Math.tan(pitch), flat, walls) - 0.25) / flat) * most;
+  };
+
+  private get stage(): Stage {
+    const { sparks, strikes, fireworks, creatures } = this;
+    return {
+      isUpright: this.labels.height > this.labels.width,
+      sparks,
+      strikes,
+      fireworks,
+      sound: (type) => this.onSound(type),
+      creature: (pose, kind) => creatures.add(pose, CREATURE_COLORS[kind % CREATURE_COLORS.length]),
+    };
+  }
+
+  /** One picture of the film. The world goes on around it, but nobody walks through it. */
+  private drawFilm(dt: number, now: number): void {
+    const film = this.film!;
+    // The keys are not heard during a film. One that is let go meanwhile must not walk on afterwards.
+    if (this.walker && !this.stickAt) this.walker.stick = null;
+    const passed = dt * (this.isHurried ? FILM_HURRY : 1);
+    this.clock += passed;
+    const before = film.seconds;
+    film.seconds += passed;
+    if (film.seconds >= film.long) {
+      this.stopFilm();
+      return;
+    }
+    // The creatures of a film belong to the same picture as those of the villages.
+    this.creatures.begin();
+    const { shot, figures, trip, stage, veil = 0, sign } = film.play(film.seconds, before, passed);
+    this.view.show(shot, dt, film.isElsewhere);
+    const models = this.arrange();
+    const isInTheWay = ({ x, z }: Point) => stage !== undefined && Math.abs(x - stage.x) < stage.wide && Math.abs(z - stage.z) < stage.deep;
+    this.paint(models, passed, trip ? [trip] : this.tripsNow(now), 1, figures, 1, isInTheWay);
+
+    this.labels.begin();
+    this.plates = [];
+    if (film.id === "replay") this.drawFigures(figures, 1);
+    this.labels.drawFloats(passed);
+    const { width, height } = this.labels;
+    if (sign && sign.size > 0) this.labels.write(sign.text, { x: width / 2, y: height * 0.26 }, Math.min(width, height) * 0.27 * sign.size, "#1c1b19", null);
+    this.labels.veil(film.id === "replay" ? "#ffffff" : "#1c1626", veil);
+  }
+
   // Celebrations -----------------------------------------------------------------------------------------
 
   /** Sparks for new bricks; a building that has reached its next step rises as well. */
@@ -518,9 +696,9 @@ export class WorldScene {
   private cellsInSight(): Cell[] {
     const { column, row } = cellAt(this.view.view);
     // On foot one looks to the horizon, and the fog begins before the second village.
-    const { left, right, back, front } = this.walker ? { left: 0, right: 0, back: 0, front: 0 } : this.view.footprint();
-    const from = this.walker ? { column: column - 1, row: row - 1 } : cellAt({ x: left, z: back });
-    const to = this.walker ? { column: column + 1, row: row + 1 } : cellAt({ x: right, z: front });
+    const { left, right, back, front } = this.isLow ? { left: 0, right: 0, back: 0, front: 0 } : this.view.footprint();
+    const from = this.isLow ? { column: column - 1, row: row - 1 } : cellAt({ x: left, z: back });
+    const to = this.isLow ? { column: column + 1, row: row + 1 } : cellAt({ x: right, z: front });
     const cells: (Cell & { away: number })[] = [];
     for (let c = from.column; c <= to.column; c++) {
       for (let r = from.row; r <= to.row; r++) {
@@ -596,7 +774,7 @@ export class WorldScene {
   private moveSun(): void {
     const { x, z, distance } = this.view.view;
     this.sun.castShadow = this.isFull;
-    const reach = this.walker ? 34 : Math.min(130, 5 + distance * 0.42 * Math.max(1, this.view.camera.aspect));
+    const reach = this.isLow ? 34 : Math.min(130, 5 + distance * 0.42 * Math.max(1, this.view.camera.aspect));
     const [cx, cz] = [Math.round(x), Math.round(z)];
     this.sun.position.set(cx - 50, 100, cz + 58);
     this.sun.target.position.set(cx, 0, cz);
@@ -727,30 +905,25 @@ export class WorldScene {
 
   /** One picture of the world. `now` is the clock of the server, `others` is everybody else on foot. */
   draw(bricks: number, dt: number, now: number, others: readonly Figure[] = []): void {
+    if (this.film) {
+      this.drawFilm(dt, now);
+      if (this.film) return;
+      dt = 0;
+    }
     this.clock += dt;
     this.followSpotted(others, dt);
     if (this.walker) this.walk(this.walker, dt);
     else this.view.update(dt);
     const models = this.arrange();
 
-    this.creatures.begin();
-    this.loads.begin();
-    for (const model of models) model.draw(dt, this.clock, this.creatures, this.loads);
     const afoot = this.walker !== null;
     const size = afoot ? 1 : Math.max(1, WAGON_PIXELS / (WAGON_LENGTH * this.view.scale));
-    this.wagons.draw(this.tripsNow(now), size, this.clock, this.creatures);
-    this.creatures.end();
-    this.loads.end();
     this.greetWagon(now);
     const figures = this.walker ? [this.walker.figure, ...others] : others;
     const tall = afoot ? 1 : Math.max(1, FIGURE_PIXELS / (HEAD_TOP * this.view.scale));
-    this.people.draw(figures, dt, this.clock, tall);
-    this.sky.draw(this.view.view.x, this.view.view.z, this.clock);
-
-    this.sparks.draw(dt);
-    this.strikes.draw(dt);
-    this.moveSun();
-    this.renderer.render(this.scene, this.view.camera);
+    this.creatures.begin();
+    this.paint(models, dt, this.tripsNow(now), size, figures, tall);
+    this.remember(figures);
 
     this.labels.begin();
     this.plates = [];
@@ -761,6 +934,22 @@ export class WorldScene {
     this.drawWay(others);
     if (this.stickAt && this.walker?.stick) this.labels.stick(this.stickAt, STICK_RADIUS, this.walker.stick.x, this.walker.stick.y);
     this.labels.drawFloats(dt);
+  }
+
+  /** Everything in the scene, from where the camera is. */
+  private paint(models: readonly VillageModel[], dt: number, trips: readonly Trip[], size: number, figures: readonly Figure[], tall: number, isInTheWay: (place: Point) => boolean = () => false): void {
+    this.loads.begin();
+    for (const model of models) model.draw(dt, this.clock, this.creatures, this.loads, isInTheWay);
+    this.wagons.draw(trips, size, this.clock, this.creatures);
+    this.creatures.end();
+    this.loads.end();
+    this.people.draw(figures, dt, this.clock, tall);
+    this.sky.draw(this.view.view.x, this.view.view.z, this.view.camera.position.y, this.clock);
+    this.sparks.draw(dt);
+    this.strikes.draw(dt);
+    this.fireworks.draw(dt);
+    this.moveSun();
+    this.renderer.render(this.scene, this.view.camera);
   }
 
   /** A wagon that comes home shows what it has brought. */

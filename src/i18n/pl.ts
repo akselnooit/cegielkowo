@@ -104,6 +104,19 @@ export const pl = {
     open: "Przejście",
   },
 
+  films: {
+    faster: "Szybciej",
+    trade: "Pierwszy wóz jedzie do nowych przyjaciół",
+    castle: "Zamek buduje się sam",
+    rocket: "Rakieta leci w kosmos i wraca",
+    built: "Nowy budynek jest gotowy",
+    arena: "Witaj w krainie bohaterów",
+    palace: "Witaj w świecie księżniczek",
+    ball: "Bal się zaczyna",
+    jump: "Skoczek leci nad skocznią",
+    replay: "Powtórka",
+  },
+
   travel: {
     title: "Przenieś się do innej wioski",
     wait: "Następny skok za sekund:",

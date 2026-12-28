@@ -153,6 +153,26 @@
 .banner {
   animation: banner ease-out both;
 }
+
+/** The bars of a little film close in from above and below. */
+@keyframes film-bar {
+  from {
+    transform: translateY(var(--film-bar-from));
+  }
+  to {
+    transform: none;
+  }
+}
+.film-bar-top,
+.film-bar-bottom {
+  animation: film-bar 0.35s ease-out both;
+}
+.film-bar-top {
+  --film-bar-from: -100%;
+}
+.film-bar-bottom {
+  --film-bar-from: 100%;
+}
 @media (prefers-reduced-motion: reduce) {
   .snowflake {
     display: none;

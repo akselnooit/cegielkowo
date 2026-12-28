@@ -61,6 +61,14 @@ village and trade with the villages of others.
     moment can beat the real record of the hill.
   - Every round pays a little, a lost one too, and less than the other games in the same time. Gold buys nothing that
     helps there, only paint for the launcher.
+- **Little films:** when something happens for the first time or very seldom, one gets to see it: the first wagon to
+  another village, a castle that puts itself together, a rocket that flies away and comes back, the way into both
+  realms, the opening of a ball, and somebody who jumps from the ski jump before the ride. A hero who has beaten
+  somebody sees it once more in slow motion, and on the ski jump the last hit of a round comes after its end. No film
+  pays anything or is longer than nine seconds, a button makes it four times as fast, and the same one does not come
+  again within the hour (a fight not within half a minute). There is no replay while another hero is close, and it
+  ends at once when somebody attacks. Whoever has asked their device for less motion sees none of them.
+  What is worth a film is in `src/lib/films.ts`, where the cameras go in `src/lib/film-shots.ts`.
 - **Signing in:** with Telegram. The game keeps only the number of the account, no name and no picture.
 
 The players cannot read yet, so everything is a picture or a number; only on the ski jump, where nobody is that

@@ -6,6 +6,8 @@ import { LabelLayer } from "@/components/shared/effects";
 import { PartBatch } from "@/components/shared/part-batch";
 import { ACT_SECONDS } from "@/lib/avatar-moves";
 import type { Look } from "@/lib/avatar";
+import { shareOf } from "@/lib/film-shots";
+import { FILM_SECONDS } from "@/lib/films";
 import { BEAT_SECONDS, onBeat, spotAt, type DanceId, type Dancers } from "@/lib/ball";
 
 const TILE = 0.95;
@@ -54,8 +56,15 @@ export class BallScene {
   /** How exactly the last picture was on a beat, see `onBeat`. */
   beatNow = 0;
   private readonly disposables: { dispose(): void }[] = [];
+  /** Seconds since the doors have opened. */
+  private age = 0;
 
-  constructor(canvas: HTMLCanvasElement, labelCanvas: HTMLCanvasElement) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    labelCanvas: HTMLCanvasElement,
+    /** The camera comes down from the chandelier. Meanwhile one can dance already. */
+    private readonly isOpening: boolean
+  ) {
     this.labels = new LabelLayer(labelCanvas, this.camera);
     this.renderer = this.keep(new THREE.WebGLRenderer({ canvas, antialias: true }));
     this.renderer.shadowMap.enabled = true;
@@ -131,11 +140,18 @@ export class BallScene {
     this.renderer.setSize(width, height, false);
     this.labels.resize(width, height, ratio);
     this.camera.aspect = width / height;
-    // On an upright phone the eye steps back until everybody fits, and the buttons below cover only the floor.
-    const isUpright = width < height;
-    this.camera.position.set(0, isUpright ? 3.6 : 2.6, isUpright ? 9.6 : 7.4);
-    this.camera.lookAt(0, isUpright ? 0.35 : 0.75, isUpright ? -0.4 : -0.6);
     this.camera.updateProjectionMatrix();
+    this.placeCamera();
+  }
+
+  private placeCamera(): void {
+    // On an upright phone the eye steps back until everybody fits, and the buttons below cover only the floor.
+    const isUpright = this.camera.aspect < 1;
+    const share = this.isOpening ? shareOf(this.age, 0.5, FILM_SECONDS.ball) : 1;
+    const mix = (from: number, to: number) => from + (to - from) * share;
+    const bow = Math.sin(share * Math.PI) * 2.4;
+    this.camera.position.set(mix(1.6, 0) + bow, mix(5.4, isUpright ? 3.6 : 2.6), mix(0.4, isUpright ? 9.6 : 7.4));
+    this.camera.lookAt(0, mix(3.9, isUpright ? 0.35 : 0.75), mix(-4.3, isUpright ? -0.4 : -0.6));
     this.camera.updateMatrixWorld();
   }
 
@@ -172,6 +188,8 @@ export class BallScene {
     }
     this.floor.end();
     this.chandelier.rotation.y = seconds * 0.35;
+    this.age += dt;
+    if (this.isOpening && this.age < FILM_SECONDS.ball + 0.2) this.placeCamera();
 
     this.creatures.begin();
     [[-3.3, -3.4], [3.3, -3.4], [-2.6, -5], [2.6, -5], [-0.9, -5.4], [0.9, -5.4]].forEach(([x, z], i) => {

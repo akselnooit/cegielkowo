@@ -20,6 +20,7 @@ import { HillSounds } from "@/components/malinka/hill-sounds";
 import { HillTable } from "@/components/malinka/hill-table";
 import { watchHands, type Hands } from "@/components/malinka/watch-hands";
 import { ask } from "@/components/shared/ask";
+import { FilmFrame } from "@/components/shared/film-frame";
 import { STEP, startGameLoop } from "@/components/shared/game-loop";
 import { bigButton } from "@/components/shared/sheet";
 import { useGameSurface } from "@/components/shared/use-game-surface";
@@ -404,7 +405,8 @@ function HillView({ player, home, onPass, onLeave }: { player: Player; home: Hom
 
   const isPlaying = report !== null && report.mode === "play";
   const isWatching = report !== null && report.mode === "watch";
-  const inMatch = isReady && report !== null && report.mode !== "ride";
+  const film = isReady && trouble === null ? (report?.film ?? null) : null;
+  const inMatch = isReady && report !== null && report.mode !== "ride" && !film;
   const side = report ? sideTeam(report.attackers, teamOf(report.you)) : "attack";
   const Picture = banner?.picture ? PICTURES[banner.picture] : null;
   const isShopping = isPlaying && report.canShop && !isSheetOpen;
@@ -522,7 +524,17 @@ function HillView({ player, home, onPass, onLeave }: { player: Player; home: Hom
         </div>
       )}
 
-      {isReady && report?.mode === "ride" && (
+      {film && (
+        <FilmFrame
+          film={film}
+          onHurry={(isHurried) => {
+            sounds.unlock();
+            if (gameRef.current) gameRef.current.isHurried = isHurried;
+          }}
+        />
+      )}
+
+      {isReady && report?.mode === "ride" && !film && (
         <HillRide
           report={report}
           crew={crew}

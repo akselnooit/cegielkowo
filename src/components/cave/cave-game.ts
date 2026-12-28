@@ -17,6 +17,7 @@ import { REACH, farFrom, firstBlock, isInFigure, throughFigure } from "@/lib/cav
 import { LIFT, type Landing } from "@/lib/cave-travel";
 import { hasRoom } from "@/lib/cave-walking";
 import type { AttackId } from "@/lib/duel";
+import { FILM_HURRY } from "@/lib/films";
 import type { Wallet } from "@/lib/wallet";
 
 /** Seconds between two looks for chunks that are missing. */
@@ -43,6 +44,8 @@ export interface CaveReport {
   /** Others in the cave right now. */
   others: number;
   isGhost: boolean;
+  /** The last fight is shown once more, and until that is over there is nothing to press. */
+  isReplaying: boolean;
   /** Where the lift is going while the player just watches, or null when they are in the cave. */
   riding: "down" | "up" | null;
   /** What the player has done since they came down, for those who are here for the first time. */
@@ -61,6 +64,8 @@ interface Listener {
   empty: (material: Material) => void;
   /** Points a hero has won. */
   won: (points: number) => void;
+  /** Whether a fight that was won shall be shown once more. */
+  replays: () => boolean;
   /** The lift is up again. */
   gone: () => void;
 }
@@ -88,6 +93,8 @@ export class CaveGame {
   private walked = 0;
   private hasDug = false;
   private hasBuilt = false;
+  /** Whoever holds the button in a replay wants to go on. */
+  isHurried = false;
   private readonly unfollow: () => void;
 
   constructor(
@@ -100,6 +107,7 @@ export class CaveGame {
     this.digger = new Digger(LIFT, player.name, player.look);
     this.scene = new CaveScene(renderer, labels, this.land);
     this.scene.showFlag(player.kit.flag);
+    this.scene.wantsReplay = tell.replays;
     this.desk = new CaveDesk(this.land, player.kit, () => link.key, {
       kit: (kit) => {
         this.scene.showFlag(kit.flag);
@@ -128,6 +136,8 @@ export class CaveGame {
     } else if (event.type === "attack") {
       const { who, attack, hits } = event;
       const { me } = this.link;
+      // Whoever is hit has to be able to run away at once.
+      if (hits.some((hit) => hit.who === me)) this.scene.endReplay();
       const others = this.link.figures(0);
       const placeOf = (one: number) => (one === me ? this.digger : others.find((other) => other.who === one));
       this.scene.showAttack(attack, who === me ? null : (others.find((other) => other.who === who) ?? null), hits, placeOf);
@@ -327,7 +337,7 @@ export class CaveGame {
   /** One small step in time, always the same one. */
   step(dt: number): void {
     const { digger, land } = this;
-    if (!this.isHere) return;
+    if (!this.isHere || this.scene.isReplaying) return;
     // Nobody falls through ground that has not come in yet.
     if (!land.isKnown(chunkAt(digger.x, digger.z))) return;
     if (this.isFalling) {
@@ -354,6 +364,15 @@ export class CaveGame {
     this.lift.rest(dt);
     link.walk(digger.step);
     digger.life = link.life;
+    if (scene.isReplaying) {
+      // The keys are not heard meanwhile. One that is let go must not walk or jump on afterwards.
+      if (!this.stickAt) digger.stick = null;
+      digger.wantsUp = false;
+      scene.drawReplay(digger, dt * (this.isHurried ? FILM_HURRY : 1));
+      this.report(link.figures(dt), link.life === 0);
+      return;
+    }
+    this.isHurried = false;
     const others = link.figures(dt).map((figure) => ({ ...figure, tool: figure.tool ?? ("pickaxe" as const) }));
     this.aim = this.pointer && (this.layer ? this.aimInLayer(this.pointer) : this.aimAt(this.pointer));
     if (this.aim && farFrom(digger, this.aim.spot) > REACH + 4) this.aim = null;
@@ -380,6 +399,7 @@ export class CaveGame {
       this.tell.gone();
       return;
     }
+    this.scene.endReplay();
     this.link.leave();
     this.lift.goUp();
   }
@@ -388,6 +408,7 @@ export class CaveGame {
     const report: CaveReport = {
       others: others.length,
       isGhost,
+      isReplaying: this.scene.isReplaying,
       riding: this.isHere ? null : this.lift.part === "rising" || this.lift.part === "gone" ? "up" : "down",
       hasWalked: this.walked > 2,
       hasDug: this.hasDug,

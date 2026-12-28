@@ -14,6 +14,8 @@ import { watchFingers } from "@/components/cave/watch-fingers";
 import { LiveLink } from "@/components/people/live-link";
 import type { Figure } from "@/components/people/people";
 import { rememberJump, secondsToJump } from "@/components/people/travel";
+import { FilmFrame } from "@/components/shared/film-frame";
+import { takeFilm } from "@/components/shared/film-log";
 import { STEP, startGameLoop } from "@/components/shared/game-loop";
 import { useGameSurface } from "@/components/shared/use-game-surface";
 import { useGames, type Player } from "@/components/shared/use-games";
@@ -31,7 +33,7 @@ import type { Home } from "@/lib/world-view";
 
 type Open = "bag" | "places" | { locked: AttackId } | null;
 
-const FIRST_REPORT: CaveReport = { others: 0, isGhost: false, riding: "down", hasWalked: false, hasDug: false, hasBuilt: false };
+const FIRST_REPORT: CaveReport = { others: 0, isGhost: false, isReplaying: false, riding: "down", hasWalked: false, hasDug: false, hasBuilt: false };
 /** Whoever has built something on this device once needs no hints any more. */
 const LEARNT = "cegielkowo_cave_learnt";
 
@@ -57,6 +59,7 @@ export function CaveView({ player, home, kit: firstKit }: { player: Player; home
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelsRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<CaveGame | null>(null);
+  const isReading = useRef(false);
   const barracks = gateFloor(home.village, "arena");
   const { riding, hasWalked, hasDug, hasBuilt } = report;
   const lesson = !hasWalked ? "walk" : isLearnt || hasBuilt ? null : !hasDug ? "dig" : hand === null ? "take" : "build";
@@ -94,6 +97,7 @@ export function CaveView({ player, home, kit: firstKit }: { player: Player; home
         sound: (...types) => sounds.play(types.map((type) => ({ type }))),
         empty: () => setOpen("bag"),
         won: () => sounds.play([{ type: "won" }]),
+        replays: () => !isReading.current && takeFilm("replay"),
         gone: () => {
           sounds.handOver();
           router.push("/");
@@ -146,6 +150,9 @@ export function CaveView({ player, home, kit: firstKit }: { player: Player; home
     };
   }, [link, router, sounds, start]);
 
+  useEffect(() => {
+    isReading.current = open !== null;
+  }, [open]);
   useEffect(() => {
     gameRef.current?.hold(hand);
   }, [hand]);
@@ -251,7 +258,16 @@ export function CaveView({ player, home, kit: firstKit }: { player: Player; home
           )}
         </div>
       )}
-      {!riding && (
+      {report.isReplaying && (
+        <FilmFrame
+          film="replay"
+          onHurry={(isHurried) => {
+            sounds.unlock();
+            if (gameRef.current) gameRef.current.isHurried = isHurried;
+          }}
+        />
+      )}
+      {!riding && !report.isReplaying && (
         <CaveControls
           bag={kit.bag}
           bricks={wallet.bricks}

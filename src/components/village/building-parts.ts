@@ -129,6 +129,11 @@ export class BuildingField {
     for (const child of object.children) this.add(child, skip);
   }
 
+  /** One piece alone, wherever it is right now. */
+  addPiece({ shape, hue }: Part, matrix: THREE.Matrix4): void {
+    this.batches[shape]?.add(matrix, PAINTS[hue]);
+  }
+
   end(): void {
     for (const batch of Object.values(this.batches)) batch.end();
   }
