@@ -10,7 +10,16 @@ export function useSounds(): { sounds: GameSounds; muted: boolean; toggleMuted: 
   const [muted, setMuted] = useState(() => readStored(MUTED) === true);
   useEffect(() => {
     sounds.takeOver();
-    return () => sounds.dispose();
+    // Some phones go on with the sounds of a page that is put away, or that has just been left.
+    const look = () => (document.visibilityState === "visible" ? sounds.wake() : sounds.rest());
+    const leave = () => sounds.dispose();
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("pagehide", leave);
+      sounds.dispose();
+    };
   }, [sounds]);
   useEffect(() => {
     sounds.setMuted(muted);

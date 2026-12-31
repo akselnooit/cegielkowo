@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   BrickWall,
@@ -37,9 +37,10 @@ import type { WelcomeFilm } from "@/components/village/welcome-film";
 import type { Star } from "@/components/village/world-film";
 import { WorldScene } from "@/components/village/world-scene";
 import { Narrator } from "@/components/welcome/narrator";
+import { Story } from "@/components/welcome/story";
 import { pl } from "@/i18n/pl";
 import { WELCOME_SCORE } from "@/lib/film-tunes";
-import { WELCOME_NEIGHBOUR, WELCOME_SCENES, isSceneOver, welcomeHome, type WelcomeScene } from "@/lib/welcome";
+import { WELCOME_NEIGHBOUR, WELCOME_SCENES, welcomeHome, type WelcomeScene } from "@/lib/welcome";
 
 /** The voice has to be louder than the music. */
 const MUSIC = 0.4;
@@ -64,9 +65,10 @@ const round = "w-14 h-14 rounded-full bg-paper-elevated/95 border border-line sh
 export function WelcomeView({ player, star, isAgain }: { player: number; star: Pick<Star, "name" | "look">; isAgain: boolean }) {
   const text = pl.welcome;
   const { sounds, muted, toggleMuted } = useSounds();
-  const [narrator] = useState(() => {
+  const [{ narrator, story }] = useState(() => {
     askFor(player);
-    return new Narrator();
+    const narrator = new Narrator();
+    return { narrator, story: new Story(narrator, pl.welcome.scenes) };
   });
   /** Which scene is shown, or null before the first touch. */
   const [scene, setScene] = useState<WelcomeScene | null>(null);
@@ -74,24 +76,7 @@ export function WelcomeView({ player, star, isAgain }: { player: number; star: P
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelsRef = useRef<HTMLCanvasElement>(null);
-  const filmRef = useRef<WelcomeFilm | null>(null);
-  const live = useRef({ scene: null as WelcomeScene | null, seconds: 0, quiet: 0, muted });
   useGameSurface();
-
-  const begin = useCallback(
-    (next: WelcomeScene) => {
-      Object.assign(live.current, { scene: next, seconds: 0, quiet: 0 });
-      setScene(next);
-      filmRef.current?.begin(next);
-      if (live.current.muted) narrator.hush();
-      else narrator.say(pl.welcome.scenes[next]);
-    },
-    [narrator]
-  );
-  const goOn = useCallback(() => {
-    const at = WELCOME_SCENES.indexOf(live.current.scene ?? "go");
-    if (at < WELCOME_SCENES.length - 1) begin(WELCOME_SCENES[at + 1]);
-  }, [begin]);
 
   useEffect(() => {
     const [stage, canvas, labels] = [stageRef.current, canvasRef.current, labelsRef.current];
@@ -109,9 +94,13 @@ export function WelcomeView({ player, star, isAgain }: { player: number; star: P
     observer.observe(stage);
     resize();
     const isCalm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    filmRef.current = world?.showWelcome({ ...star, tool: null }, isCalm) ?? null;
+    const film: WelcomeFilm | null = world?.showWelcome({ ...star, tool: null }, isCalm) ?? null;
     // Until the first touch the creatures wait in front of the castle.
-    filmRef.current?.begin(live.current.scene ?? "go");
+    film?.begin(story.scene ?? "go");
+    const stopListening = story.listen((next) => {
+      setScene(next);
+      film?.begin(next);
+    });
 
     let music: TuneMusic | null = null;
     let played = 0;
@@ -120,29 +109,20 @@ export function WelcomeView({ player, star, isAgain }: { player: number; star: P
       step: () => [],
       over: () => false,
       draw: (_, dt) => {
-        const now = live.current;
-        if (now.scene) {
-          now.seconds += dt;
-          narrator.pass(dt);
-          now.quiet = narrator.isSpeaking ? 0 : now.quiet + dt;
+        if (story.pass(dt)) {
           if (narrator.isMumbling) sounds.play([{ type: "cuddle" }]);
           if (sounds.audio?.state === "running") {
             music ??= new TuneMusic(sounds.audio, WELCOME_SCORE, MUSIC);
-            music.setMuted(now.muted);
+            music.setMuted(sounds.isMuted);
             music.play((played += dt));
           }
-          if (isSceneOver(now.scene, now.seconds, now.quiet)) goOn();
         }
         world?.draw(0, dt, Date.now());
       },
       afterFrame: () => {},
       end: () => {},
     });
-    // A phone that is put away must not go on talking. The scene begins anew when somebody looks again.
-    const look = () => {
-      if (document.visibilityState !== "visible") narrator.hush();
-      else if (live.current.scene) begin(live.current.scene);
-    };
+    const look = () => story.look(document.visibilityState === "visible");
     document.addEventListener("visibilitychange", look);
     return () => {
       stop();
@@ -151,28 +131,29 @@ export function WelcomeView({ player, star, isAgain }: { player: number; star: P
       narrator.hush();
       music?.dispose();
       world?.stopFilm();
-      filmRef.current = null;
+      stopListening();
       world?.dispose();
     };
-  }, [sounds, narrator, star, begin, goOn]);
+  }, [sounds, narrator, story, star]);
 
   useEffect(() => {
-    live.current.muted = muted;
-  }, [muted]);
+    story.mute(muted);
+  }, [story, muted]);
 
   function switchSound() {
+    if (leaving) return;
     sounds.unlock();
     toggleMuted();
-    if (!live.current.scene) return;
-    // The sentence is heard from its beginning when the sound comes back.
-    if (muted) narrator.say(text.scenes[live.current.scene]);
-    else narrator.hush();
+    // Right here, because some phones begin to speak only during a touch.
+    story.mute(!muted);
   }
 
   async function leave() {
     if (leaving) return;
     setLeaving(true);
-    narrator.hush();
+    // It may take a while until the village is there, and until then the player has begun to play already.
+    story.leave();
+    sounds.dispose();
     await ask("/api/village", { action: "welcomed" });
     leaveTo("/");
   }
@@ -213,7 +194,7 @@ export function WelcomeView({ player, star, isAgain }: { player: number; star: P
           aria-label={text.play}
           onClick={() => {
             sounds.unlock();
-            begin("hello");
+            story.begin("hello");
           }}
           className="absolute inset-x-0 bottom-[14%] short:bottom-[8%] mx-auto w-36 h-36 short:w-28 short:h-28 rounded-full bg-sage text-paper shadow-card inline-flex items-center justify-center beckon"
         >
@@ -242,8 +223,9 @@ export function WelcomeView({ player, star, isAgain }: { player: number; star: P
                   aria-label={text.next}
                   title={text.next}
                   onClick={() => {
+                    if (leaving) return;
                     sounds.unlock();
-                    goOn();
+                    story.next();
                   }}
                   className="shrink-0 w-16 h-16 rounded-full bg-sage text-paper inline-flex items-center justify-center active:scale-90 transition-transform"
                 >
@@ -257,7 +239,8 @@ export function WelcomeView({ player, star, isAgain }: { player: number; star: P
                   type="button"
                   aria-label={text.again}
                   title={text.again}
-                  onClick={() => begin("hello")}
+                  disabled={leaving}
+                  onClick={() => story.begin("hello")}
                   className="shrink-0 w-16 h-16 rounded-2xl border border-line-strong bg-paper-elevated inline-flex items-center justify-center"
                 >
                   <RotateCcw className="w-8 h-8" />

@@ -129,6 +129,16 @@ export class GameSounds {
     }
   }
 
+  /** Nobody looks at the page any more, so nothing of it may be heard, not even what sounds already. */
+  rest(): void {
+    if (this.context?.state === "running") void this.context.suspend().catch(() => {});
+  }
+
+  /** Somebody looks again. */
+  wake(): void {
+    if (this.context?.state === "suspended") void this.context.resume().catch(() => {});
+  }
+
   /** Leaves the sound switched on for the page that comes next. */
   handOver(): void {
     handed = this.context;
