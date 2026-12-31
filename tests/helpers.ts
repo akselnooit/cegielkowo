@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
 import { vi } from "vitest";
 
-/** The cookies of the device that makes the requests of a test. */
+/** The cookies of the device that makes the requests of a test, and what else it says about itself. */
 export const cookieJar = new Map<string, string>();
+export const sentHeaders = new Headers();
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -10,11 +11,12 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string) => void cookieJar.set(name, value),
     delete: (name: string) => void cookieJar.delete(name),
   }),
+  headers: async () => sentHeaders,
 }));
 
 import { getDb, schema } from "@/server/db";
 import { seedWorld } from "@/server/db/seed";
-import { playerWithTelegram, startSession } from "@/server/auth/session";
+import { signedWith, startSession } from "@/server/auth/session";
 import { foundVillage } from "@/server/villages";
 
 export const HOUR = 3_600_000;
@@ -24,17 +26,17 @@ export async function resetWorld(): Promise<void> {
   cookieJar.clear();
   const db = await getDb();
   await db.execute(
-    sql`TRUNCATE TABLE players, sessions, login_requests, villages, sites, trades, moves, cave_blocks RESTART IDENTITY CASCADE`
+    sql`TRUNCATE TABLE accounts, players, sessions, visits, quizzes, login_requests, villages, sites, trades, moves, cave_blocks RESTART IDENTITY CASCADE`
   );
   await seedWorld(db);
 }
 
-/** Signs this device in as a player, who is created on the first visit. */
+/** Signs this device in with an account, and returns its player. Both are created on the first visit. */
 export async function signIn(name: string): Promise<number> {
   cookieJar.clear();
-  const playerId = await playerWithTelegram(await getDb(), name);
-  await startSession(playerId);
-  return playerId;
+  const signed = await signedWith(await getDb(), name);
+  await startSession(signed);
+  return signed.playerId;
 }
 
 /** A player with a village and some bricks, signed in on this device. */

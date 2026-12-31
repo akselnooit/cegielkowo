@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import {
+  ArrowLeftRight,
   BrickWall,
   CarFront,
   CloudOff,
@@ -16,7 +17,9 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { Face } from "@/components/people/face";
 import { pl } from "@/i18n/pl";
+import type { Look } from "@/lib/avatar";
 import type { Wallet } from "@/lib/wallet";
 
 const plain = "bg-paper-elevated/95";
@@ -34,6 +37,7 @@ export function SkyControls({
   wallet,
   online,
   place,
+  look,
   atHome,
   visitors,
   onPlace,
@@ -46,6 +50,8 @@ export function SkyControls({
   online: boolean;
   /** The name of the village in the middle of the picture, or null on the map. */
   place: string | null;
+  /** The figure of the player, on the button for changing over to somebody else. */
+  look: Look;
   atHome: boolean;
   /** How many others walk through the village of the player right now. */
   visitors: number;
@@ -78,17 +84,31 @@ export function SkyControls({
             <CloudOff className="w-7 h-7" />
           </span>
         )}
-        {place && (
-          <button
-            type="button"
-            aria-label={atHome ? `${pl.world.rename}: ${place}` : place}
-            onClick={onPlace}
-            className={`${pill} pointer-events-auto h-12 min-w-0 px-4 rounded-full gap-2 text-lg font-semibold`}
+        <div className="min-w-0 flex flex-col lg:flex-row-reverse items-end gap-2">
+          {place && (
+            <button
+              type="button"
+              aria-label={atHome ? `${pl.world.rename}: ${place}` : place}
+              onClick={onPlace}
+              className={`${pill} pointer-events-auto h-12 max-w-full px-4 rounded-full gap-2 text-lg font-semibold`}
+            >
+              <span className="truncate">{place}</span>
+              {atHome && <Pencil className="w-5 h-5 shrink-0 text-ink-subtle" />}
+            </button>
+          )}
+          {/* A full load, so that nothing of whoever has played before is left. */}
+          <a
+            href="/profiles"
+            aria-label={pl.profiles.change}
+            title={pl.profiles.change}
+            className={`${pill} relative pointer-events-auto w-12 h-12 rounded-full`}
           >
-            <span className="truncate">{place}</span>
-            {atHome && <Pencil className="w-5 h-5 shrink-0 text-ink-subtle" />}
-          </button>
-        )}
+            <Face look={look} className="w-10 h-10" />
+            <span className="absolute -right-1 -bottom-1 w-6 h-6 rounded-full bg-sage text-paper inline-flex items-center justify-center">
+              <ArrowLeftRight className="w-4 h-4" />
+            </span>
+          </a>
+        </div>
       </header>
 
       <div className="absolute right-3 bottom-[calc(max(1rem,env(safe-area-inset-bottom))+5.5rem)] short:right-[max(0.75rem,env(safe-area-inset-right))] short:bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 flex flex-col gap-2">

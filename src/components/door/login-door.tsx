@@ -19,6 +19,9 @@ interface Invitation {
 }
 type Trouble = "refused" | "expired" | "notReady" | "failed";
 
+/** Where several children play, one asks first who it is this time. */
+const goIn = ({ isShared }: Record<string, unknown>) => leaveTo(isShared === true ? "/profiles" : "/");
+
 /**
  * The way in. On a phone one taps the button and says yes in Telegram; a tablet or a computer without
  * Telegram shows a code for the phone of a grown-up.
@@ -52,7 +55,7 @@ export function LoginDoor({ testPlayers }: { testPlayers: boolean }) {
       if (!answer.ok) return;
       const { state } = answer.data;
       // A full load, so that nothing of the time before signing in is left.
-      if (state === "confirmed") leaveTo("/");
+      if (state === "confirmed") goIn(answer.data);
       if (state === "refused" || state === "expired") {
         setInvitation(null);
         setTrouble(state);
@@ -69,7 +72,7 @@ export function LoginDoor({ testPlayers }: { testPlayers: boolean }) {
 
   async function enterAs(player: number) {
     const answer = await ask("/api/dev-login", { player });
-    if (answer.ok) leaveTo("/");
+    if (answer.ok) goIn(answer.data);
   }
 
   return (

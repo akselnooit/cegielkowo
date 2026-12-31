@@ -18,6 +18,7 @@ import { LOADS, MOST_VISITED, VillageModel } from "@/components/village/village-
 import { MOST_WAGONS, Wagons, type Trip } from "@/components/village/wagons";
 import { WorldCamera } from "@/components/village/world-camera";
 import { BuildingFilm, RealmFilm, TradeFilm, type Frame, type Stage, type Star, type WorldFilm } from "@/components/village/world-film";
+import { WelcomeFilm } from "@/components/village/welcome-film";
 import { MEADOW, WorldGround } from "@/components/village/world-ground";
 import type { Look } from "@/lib/avatar";
 import { MEETING } from "@/lib/ball";
@@ -64,6 +65,8 @@ const FULL_VIEW = 5.2;
 /** From here on there is room for the signs over the buildings, and for what the creatures think. */
 const ROOM_FOR_SIGNS = 11;
 const ROOM_FOR_THOUGHTS = 30;
+/** How strong the light is by day, and how much of it is gone at night. */
+const LIGHT = { sun: 2.1, sky: 1.9, night: 0.86 };
 /** Villages drawn in full besides the own one; each costs time. */
 const MOST_FULL = 6;
 const GOLD = color(0xf0b32e);
@@ -150,13 +153,15 @@ export class WorldScene {
   readonly view = new WorldCamera();
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly sun = new THREE.DirectionalLight(hue(0xfff1d6), 2.1);
+  private readonly sun = new THREE.DirectionalLight(hue(0xfff1d6), LIGHT.sun);
+  private readonly daylight = new THREE.HemisphereLight(0xffffff, hue(0xb9c79a), LIGHT.sky);
   private readonly labels: LabelLayer;
   private readonly sparks: Sparks;
   private readonly ground: WorldGround;
   private readonly map: MapBuildings;
   private readonly creatures: CreatureBatch;
   private readonly loads: PartBatch;
+  private readonly load = new THREE.Matrix4();
   private readonly wagons: Wagons;
   private readonly shapes = new PetShapes();
   private readonly people: People;
@@ -208,7 +213,7 @@ export class WorldScene {
     this.renderer = this.keep(new THREE.WebGLRenderer({ canvas, antialias: true }));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene.add(new THREE.HemisphereLight(0xffffff, hue(0xb9c79a), 1.9));
+    this.scene.add(this.daylight);
     this.keep(this.sun);
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.002;
@@ -562,6 +567,7 @@ export class WorldScene {
     const { onDone } = this.film;
     this.film = null;
     this.fireworks.clear();
+    this.dim(0);
     for (const model of this.models.values()) model.settle();
     this.view.release();
     this.sky.show(this.walker !== null);
@@ -595,6 +601,26 @@ export class WorldScene {
     return true;
   }
 
+  /**
+   * The creatures tell what the game is about. It needs the world of `src/lib/welcome.ts`, and goes on until it is
+   * stopped. Null when there is no way to the other village.
+   */
+  showWelcome(star: Star, isCalm: boolean): WelcomeFilm | null {
+    const { home } = this;
+    const way = home && this.ways.get(`${home.id}/${home.partners[0]}`);
+    if (!way) return null;
+    const film = new WelcomeFilm(this.scene, way, home.village, () => this.models.get(home.id), star, this.free, isCalm);
+    this.start(film, () => film.dispose());
+    return film;
+  }
+
+  /** Makes the world darker: 1 is the middle of the night. What shines by itself goes on shining. */
+  private dim(night: number): void {
+    this.sun.intensity = LIGHT.sun * (1 - LIGHT.night * night);
+    this.daylight.intensity = LIGHT.sky * (1 - LIGHT.night * night);
+    this.sky.dim(night);
+  }
+
   /** The place of a plot of the own village in the world. */
   private inVillage(plot: number): Point {
     const [middle, place] = [this.ownMiddle, placeOf(plot)];
@@ -624,7 +650,7 @@ export class WorldScene {
   };
 
   private get stage(): Stage {
-    const { sparks, strikes, fireworks, creatures } = this;
+    const { sparks, strikes, fireworks, creatures, loads, labels } = this;
     return {
       isUpright: this.labels.height > this.labels.width,
       sparks,
@@ -632,6 +658,8 @@ export class WorldScene {
       fireworks,
       sound: (type) => this.onSound(type),
       creature: (pose, kind) => creatures.add(pose, CREATURE_COLORS[kind % CREATURE_COLORS.length]),
+      brick: (x, y, z, turn) => loads.add(this.load.makeRotationY(turn).setPosition(x, y, z), LOADS.bricks),
+      float: (text, x, y, z) => labels.float(text, x, y, z, true),
     };
   }
 
@@ -650,11 +678,13 @@ export class WorldScene {
     }
     // The creatures of a film belong to the same picture as those of the villages.
     this.creatures.begin();
-    const { shot, figures, trip, stage, veil = 0, sign } = film.play(film.seconds, before, passed);
+    this.loads.begin();
+    const { shot, figures, trip, stage, veil = 0, night = 0, sign } = film.play(film.seconds, before, passed);
     this.view.show(shot, dt, film.isElsewhere);
+    this.dim(night);
     const models = this.arrange();
     const isInTheWay = ({ x, z }: Point) => stage !== undefined && Math.abs(x - stage.x) < stage.wide && Math.abs(z - stage.z) < stage.deep;
-    this.paint(models, passed, trip ? [trip] : this.tripsNow(now), 1, figures, 1, isInTheWay);
+    this.paint(models, passed, trip ? [trip] : trip === null ? [] : this.tripsNow(now), 1, figures, 1, isInTheWay);
 
     this.labels.begin();
     this.plates = [];
@@ -917,6 +947,7 @@ export class WorldScene {
     const figures = this.walker ? [this.walker.figure, ...others] : others;
     const tall = afoot ? 1 : Math.max(1, FIGURE_PIXELS / (HEAD_TOP * this.view.scale));
     this.creatures.begin();
+    this.loads.begin();
     this.paint(models, dt, this.tripsNow(now), size, figures, tall);
     this.remember(figures);
 
@@ -933,7 +964,6 @@ export class WorldScene {
 
   /** Everything in the scene, from where the camera is. */
   private paint(models: readonly VillageModel[], dt: number, trips: readonly Trip[], size: number, figures: readonly Figure[], tall: number, isInTheWay: (place: Point) => boolean = () => false): void {
-    this.loads.begin();
     for (const model of models) model.draw(dt, this.clock, this.creatures, this.loads, isInTheWay);
     this.wagons.draw(trips, size, this.clock, this.creatures);
     this.creatures.end();

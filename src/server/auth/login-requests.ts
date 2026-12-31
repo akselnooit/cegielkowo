@@ -1,6 +1,6 @@
 import { and, eq, gt, isNull, lt } from "drizzle-orm";
 import { getDb, schema } from "@/server/db";
-import { hashOf, newKey, playerWithTelegram } from "@/server/auth/session";
+import { hashOf, newKey, signedWith, type Signed } from "@/server/auth/session";
 
 const { loginRequests } = schema;
 
@@ -57,7 +57,7 @@ export async function answerRequest(
   return Boolean(request);
 }
 
-export type LoginState = { state: "waiting" | "refused" | "expired" } | { state: "confirmed"; playerId: number };
+export type LoginState = { state: "waiting" | "refused" | "expired" } | { state: "confirmed"; signed: Signed };
 
 /** What has become of the request of a device. An answer can be picked up only once. */
 export async function pickUpLogin(id: string, key: string, now = new Date()): Promise<LoginState> {
@@ -72,6 +72,6 @@ export async function pickUpLogin(id: string, key: string, now = new Date()): Pr
     if (!request.answer) return { state: "waiting" };
     await tx.delete(loginRequests).where(eq(loginRequests.id, id));
     if (request.answer === "no" || !request.telegramId) return { state: "refused" };
-    return { state: "confirmed", playerId: await playerWithTelegram(tx, request.telegramId) };
+    return { state: "confirmed", signed: await signedWith(tx, request.telegramId) };
   });
 }

@@ -1,5 +1,6 @@
 import { ask } from "@/components/shared/ask";
 import { parseGameState, parseMove, type GameMove, type GameState } from "@/lib/games";
+import { OTHER_PLAYER } from "@/lib/profiles";
 import { fieldsOf } from "@/lib/values";
 import { forget, readStored, store } from "@/lib/storage";
 
@@ -67,7 +68,8 @@ export class Outbox {
       const letter = this.letters[0];
       const answer = await ask("/api/games", letter);
       if (answer.ok) state = parseGameState(answer.data.state);
-      const lost = !answer.ok && (answer.status === null || answer.status >= 500 || answer.status === 401);
+      const isElsewhere = !answer.ok && (answer.status === 401 || answer.reason === OTHER_PLAYER);
+      const lost = isElsewhere || (!answer.ok && (answer.status === null || answer.status >= 500));
       if (lost) {
         this.timer = window.setTimeout(() => void this.deliver(), RETRY);
         return false;

@@ -74,3 +74,15 @@ export async function playMove(
     return done.state;
   });
 }
+
+/** Whether the player has already seen what the game is about. */
+export async function isWelcomed(playerId: number): Promise<boolean> {
+  const db = await getDb();
+  const [row] = await db.select({ welcomed: players.welcomed }).from(players).where(eq(players.id, playerId));
+  return row.welcomed;
+}
+
+export async function markWelcomed(playerId: number): Promise<void> {
+  const db = await getDb();
+  await db.update(players).set({ welcomed: true }).where(eq(players.id, playerId));
+}

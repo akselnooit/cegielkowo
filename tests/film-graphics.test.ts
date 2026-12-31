@@ -18,7 +18,7 @@ const free: Free = (_from, _turn, _pitch, most) => most;
 const star = { name: "Polana", look: randomLook(3), tool: null };
 const DT = 1 / 30;
 
-function stageOf(): Stage & { heard: string[]; creatures: number } {
+function stageOf(): Stage & { heard: string[]; creatures: number; bricks: number } {
   const scene = new THREE.Scene();
   const heard: string[] = [];
   const stage = {
@@ -28,8 +28,11 @@ function stageOf(): Stage & { heard: string[]; creatures: number } {
     fireworks: new Fireworks(scene),
     sound: (type: string) => void heard.push(type),
     creature: () => void stage.creatures++,
+    brick: () => void stage.bricks++,
+    float: () => {},
     heard,
     creatures: 0,
+    bricks: 0,
   };
   return stage;
 }

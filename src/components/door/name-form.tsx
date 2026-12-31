@@ -9,6 +9,9 @@ import { LONGEST_NAME, inventName, problemWith, tidyName } from "@/lib/village-n
 
 type Problem = keyof typeof pl.naming.problems;
 
+/** Where a name goes: to the first village, to one more on the same account, or to the one that is there already. */
+const PATHS = { found: "/api/village", add: "/api/profiles", rename: "/api/village" } as const;
+
 /** Gives a village its name, or a new one. The dice invents one for children who cannot write yet. */
 export function NameForm({
   action,
@@ -16,7 +19,7 @@ export function NameForm({
   submit,
   onNamed,
 }: {
-  action: "found" | "rename";
+  action: keyof typeof PATHS;
   initial?: string;
   submit: React.ReactNode;
   onNamed: (data: Record<string, unknown>) => void;
@@ -33,7 +36,7 @@ export function NameForm({
     setProblem(wrong);
     if (wrong || sending) return;
     setSending(true);
-    const answer = await ask("/api/village", { action, name: tidy });
+    const answer = await ask(PATHS[action], { action, name: tidy });
     setSending(false);
     if (answer.ok) onNamed(answer.data);
     else setProblem(answer.reason in text.problems ? (answer.reason as Problem) : "failed");

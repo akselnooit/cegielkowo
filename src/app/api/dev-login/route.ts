@@ -1,7 +1,8 @@
 import { isDevLoginOn } from "@/server/auth/dev-login";
 import { bodyOf, isFromHere, json } from "@/server/api";
-import { playerWithTelegram, startSession } from "@/server/auth/session";
+import { signedWith, startSession } from "@/server/auth/session";
 import { getDb } from "@/server/db";
+import { isShared } from "@/server/profiles";
 import { isCount } from "@/lib/values";
 
 /** Signs in as one of a few test players, only on a computer of a developer. */
@@ -10,6 +11,7 @@ export async function POST(request: Request) {
   if (!isFromHere(request)) return json({ error: "foreign" }, 403);
   const { player } = await bodyOf(request);
   if (!isCount(player, 1, 9)) return json({ error: "invalid" }, 400);
-  await startSession(await playerWithTelegram(await getDb(), `test-${player}`));
-  return json({});
+  const signed = await signedWith(await getDb(), `test-${player}`);
+  await startSession(signed);
+  return json({ isShared: await isShared(signed.accountId) });
 }

@@ -50,7 +50,19 @@ village and trade with the villages of others.
   again within the hour (a fight not within half a minute). There is no replay while another hero is close, and it
   ends at once when somebody attacks. Whoever has asked their device for less motion sees none of them.
   What is worth a film is in `src/lib/films.ts`, where the cameras go in `src/lib/film-shots.ts`.
+- **The story for somebody new:** before the first look at the own village three creatures tell what the game is
+  about, in seven short scenes and well under a minute: play, build, trade, visit others, and look for a world that is
+  hidden under the ground. They speak Polish with the voice of the phone, because the children cannot read; without a
+  Polish voice they mumble, and the words are there to be read aloud. Everybody sees it once, and again from the sheet
+  behind the name of the village. The scenes are in `src/lib/welcome.ts`.
 - **Signing in:** with Telegram. The game keeps only the number of the account, no name and no picture.
+- **Several children:** an account has room for six villages, one for every child. The button with the own face changes
+  who plays, and nobody has to ask for that within a family.
+- **A guest on another phone:** a child finds the own village by its figure or name on the phone of, say, an aunt. Then a
+  grown-up has to read whose village it is and to solve two tasks (`src/lib/quiz.ts`) that nobody under 13 has learnt
+  yet. The server makes and checks them, each can be answered once, and after three mistakes there is a break of ten
+  minutes. The guest may play for 16 hours or for good. This keeps children from spoiling the villages of others; it
+  does not keep out a grown-up who means harm.
 
 The players cannot read yet, so everything is a picture or a number. The words that are there are Polish and
 live in [`src/i18n/pl.ts`](src/i18n/pl.ts); the code is English.
@@ -78,7 +90,8 @@ npm test
 
 - **One set of rules, two places.** The device plays a move at once, so nobody waits. The server plays the same
   move again with the same functions, and what the server says counts. Moves wait on the device while there is no
-  connection, and each has a number, so none counts twice.
+  connection, and each has a number, so none counts twice. Every request says for which player the page was opened, so
+  nothing ends up in the village of whoever plays on the device by now.
 - **Time instead of timers.** Stores and wagons are worked out from the time that has passed. Nothing runs in the
   background, and nothing is lost when the server restarts.
 - **Meeting without a game server.** Devices listen to a stream of events (`/api/live` in the world,

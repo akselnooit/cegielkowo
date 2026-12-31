@@ -74,9 +74,10 @@ describe("signing in with Telegram", () => {
     expect((await readVillage()).status).toBe(200);
 
     // Nothing but the number of the account is kept.
-    const [player] = await (await getDb()).select().from(schema.players);
-    expect(player.telegramId).toBe("4242");
-    expect(JSON.stringify(player)).not.toContain("Ala");
+    const db = await getDb();
+    const [[account], [player]] = [await db.select().from(schema.accounts), await db.select().from(schema.players)];
+    expect(account).toEqual({ id: player.accountId, telegramId: "4242", createdAt: expect.any(Date) });
+    expect(JSON.stringify(player)).not.toMatch(/Ala|4242/);
   });
 
   it("brings the same account to the same player on every device", async () => {

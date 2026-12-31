@@ -24,17 +24,24 @@ export interface Stage {
   sound: (type: string) => void;
   /** Adds a creature to this picture; `kind` is its colour. */
   creature: (pose: Pose, kind: number) => void;
+  /** Adds a brick to this picture. */
+  brick: (x: number, y: number, z: number, turn: number) => void;
+  /** A little picture that rises from a place and fades. */
+  float: (text: string, x: number, y: number, z: number) => void;
 }
 
 /** One picture of a film. */
 export interface Frame {
   shot: Shot;
   figures: readonly Figure[];
-  trip?: Trip;
+  /** The one wagon in the picture, or null for none; otherwise they drive as always. */
+  trip?: Trip | null;
   /** Where nobody else may walk, or they would stand in front of the camera: a place and how far around it. */
   stage?: Point & { wide: number; deep: number };
   /** From one scene to the next: 1 covers everything. */
   veil?: number;
+  /** How dark it is: 1 is the middle of the night. */
+  night?: number;
   /** A big picture in the upper half, and how much of its size it has. */
   sign?: { text: string; size: number };
 }
@@ -58,19 +65,19 @@ export interface Star {
 
 const CUT_SECONDS = 0.24;
 /** Covers the moment in which one scene becomes another one. */
-const cutAt = (seconds: number, ...cuts: number[]) => Math.max(0, ...cuts.map((cut) => 1 - Math.abs(seconds - cut) / CUT_SECONDS));
-const isNow = (at: number, seconds: number, before: number) => before < at && seconds >= at;
+export const cutAt = (seconds: number, ...cuts: number[]) => Math.max(0, ...cuts.map((cut) => 1 - Math.abs(seconds - cut) / CUT_SECONDS));
+export const isNow = (at: number, seconds: number, before: number) => before < at && seconds >= at;
 
 /** What a figure does at a moment, from a list of when it begins with what. */
-function actAt(seconds: number, plan: readonly (readonly [from: number, id: MoveId])[]): Figure["act"] {
+export function actAt(seconds: number, plan: readonly (readonly [from: number, id: MoveId])[]): Figure["act"] {
   const now = plan.findLast(([from, id]) => seconds >= from && seconds < from + ACT_SECONDS[id]);
   return now ? { id: now[1], seconds: seconds - now[0] } : null;
 }
 
-const starred = ({ name, look, tool }: Star, { x, z }: Point, heading: number, act: Figure["act"], speed = 0): Figure => ({ who: 0, name, look, tool, x, z, heading, act, speed, emote: null });
+export const starred = ({ name, look, tool }: Star, { x, z }: Point, heading: number, act: Figure["act"], speed = 0): Figure => ({ who: 0, name, look, tool, x, z, heading, act, speed, emote: null });
 
 /** Something big appears: it comes up quickly, gets a little too big and then stays as it is. */
-function popped(seconds: number): number {
+export function popped(seconds: number): number {
   if (seconds <= 0) return 0;
   const t = Math.min(1, seconds / 0.45);
   return 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;

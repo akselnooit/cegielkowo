@@ -633,6 +633,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
             wallet={wallet}
             online={online}
             place={place}
+            look={home.look ?? randomLook(home.id)}
             atHome={atHome}
             visitors={visitors}
             onPlace={() => setOpen(visited ? { what: "village", id: visited.id } : { what: "home" })}

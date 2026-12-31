@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { askFor } from "@/components/shared/ask";
 import { Outbox } from "@/components/shared/outbox";
 import { applyMove, type GameMove, type GameState } from "@/lib/games";
 import type { Reward, Wallet } from "@/lib/wallet";
@@ -21,7 +22,10 @@ export interface Games {
 
 /** The state of the player on this device: ahead of the server at times, never different in the end. */
 export function useGames(player: Player): Games {
-  const [outbox] = useState(() => new Outbox(player.id));
+  const [outbox] = useState(() => {
+    askFor(player.id);
+    return new Outbox(player.id);
+  });
   // What was played before the page was opened may not have reached the server yet.
   const [games, setGames] = useState(() =>
     outbox.waiting.reduce((state, move) => applyMove(state, move)?.state ?? state, player.games)

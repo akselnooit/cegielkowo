@@ -61,10 +61,15 @@ function rowOf(row: {
   return { id, name, slot, book: { earned, taken, settledAt: settledAt.getTime(), seenAt: seenAt.getTime() } };
 }
 
-export async function hasVillage(playerId: number): Promise<boolean> {
+/** The number of the village of a player, or null when there is none yet. */
+export async function villageOf(playerId: number): Promise<number | null> {
   const db = await getDb();
   const [row] = await db.select({ id: villages.id }).from(villages).where(eq(villages.ownerId, playerId));
-  return Boolean(row);
+  return row?.id ?? null;
+}
+
+export async function hasVillage(playerId: number): Promise<boolean> {
+  return (await villageOf(playerId)) !== null;
 }
 
 /** The village of a player. Inside a change nobody else may touch it until the change is done. */
@@ -315,12 +320,16 @@ export function openGifts(playerId: number, now = new Date()) {
   });
 }
 
-/** Brings the gift for a new village to whoever invited its owner. Who that was is not written down anywhere. */
+/**
+ * Brings the gift for a new village to whoever invited its owner. Who that was is not written down anywhere. A brother
+ * or a sister with the same account is no friend from outside, or a family could make gifts for itself.
+ */
 async function thankFriend(tx: Executor, playerId: number, inviteCode: string): Promise<void> {
+  const [{ accountId }] = await tx.select({ accountId: players.accountId }).from(players).where(eq(players.id, playerId));
   await tx
     .update(players)
     .set({ friends: sql`${players.friends} + 1`, gifts: sql`${players.gifts} + 1` })
-    .where(and(eq(players.inviteCode, inviteCode), ne(players.id, playerId), lt(players.friends, MOST_FRIENDS)));
+    .where(and(eq(players.inviteCode, inviteCode), ne(players.accountId, accountId), lt(players.friends, MOST_FRIENDS)));
 }
 
 /** Founds the village of a new player at the next free place of the world. */
@@ -330,22 +339,25 @@ export async function foundVillage(
   inviteCode: string | null = null
 ): Promise<"founded" | "taken"> {
   const db = await getDb();
-  return db.transaction(async (tx) => {
-    // The player first and the villages second, as everywhere, so that nobody waits for each other forever.
-    if (inviteCode) await tx.select({ id: players.id }).from(players).where(eq(players.inviteCode, inviteCode)).for("update");
-    // Two newcomers at the same moment must not get the same place.
-    await tx.execute(sql`LOCK TABLE ${villages} IN SHARE ROW EXCLUSIVE MODE`);
-    if (await ownVillage(tx, playerId)) return "founded";
-    const [{ last }] = await tx.select({ last: max(villages.slot) }).from(villages);
-    const [village] = await tx
-      .insert(villages)
-      .values({ ownerId: playerId, name, nameKey: nameKey(name), slot: (last ?? -1) + 1 })
-      .onConflictDoNothing()
-      .returning({ id: villages.id });
-    if (!village) return "taken";
-    if (inviteCode) await thankFriend(tx, playerId, inviteCode);
-    return "founded";
-  });
+  return db.transaction((tx) => settleDown(tx, playerId, name, inviteCode));
+}
+
+/** The same as a part of a bigger change. */
+export async function settleDown(tx: Executor, playerId: number, name: string, inviteCode: string | null): Promise<"founded" | "taken"> {
+  // The player first and the villages second, as everywhere, so that nobody waits for each other forever.
+  if (inviteCode) await tx.select({ id: players.id }).from(players).where(eq(players.inviteCode, inviteCode)).for("update");
+  // Two newcomers at the same moment must not get the same place.
+  await tx.execute(sql`LOCK TABLE ${villages} IN SHARE ROW EXCLUSIVE MODE`);
+  if (await ownVillage(tx, playerId)) return "founded";
+  const [{ last }] = await tx.select({ last: max(villages.slot) }).from(villages);
+  const [village] = await tx
+    .insert(villages)
+    .values({ ownerId: playerId, name, nameKey: nameKey(name), slot: (last ?? -1) + 1 })
+    .onConflictDoNothing()
+    .returning({ id: villages.id });
+  if (!village) return "taken";
+  if (inviteCode) await thankFriend(tx, playerId, inviteCode);
+  return "founded";
 }
 
 export async function renameVillage(playerId: number, name: string): Promise<"renamed" | "taken"> {

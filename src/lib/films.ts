@@ -8,10 +8,12 @@ import { fieldsOf } from "@/lib/values";
 import { HIGHEST_FLOOR, type BuildingId } from "@/lib/village";
 
 /** The first wagon to a village, a castle, a rocket, any other big building, both realms, the ball, and a fight once more. */
-export type FilmId = "trade" | "castle" | "rocket" | "built" | "arena" | "palace" | "ball" | "replay";
+export type RareFilm = "trade" | "castle" | "rocket" | "built" | "arena" | "palace" | "ball" | "replay";
+/** Besides those there is the story for somebody new, see `welcome.ts`. */
+export type FilmId = RareFilm | "welcome";
 
 /** Seconds from the beginning to the end. A replay is as long as what it shows. */
-export const FILM_SECONDS: Record<Exclude<FilmId, "replay">, number> = {
+export const FILM_SECONDS: Record<Exclude<RareFilm, "replay">, number> = {
   trade: 7.4,
   castle: 6.6,
   rocket: 8.2,
@@ -26,7 +28,7 @@ export const FILM_HURRY = 4;
 
 const HOUR = 3_600_000;
 /** Milliseconds until the same film about the same thing is shown again. */
-const REST: Record<FilmId, number> = {
+const REST: Record<RareFilm, number> = {
   trade: HOUR,
   castle: HOUR,
   rocket: HOUR,
@@ -43,20 +45,20 @@ const MOST_KEPT = 40;
 export type FilmLog = Readonly<Record<string, number>>;
 
 /** `about` tells one thing from another: every village one trades with, and every step of a castle, has a film of its own. */
-const keyOf = (id: FilmId, about: string | number) => `${id}/${about}`;
+const keyOf = (id: RareFilm, about: string | number) => `${id}/${about}`;
 
 export function parseFilmLog(value: unknown): FilmLog {
   return Object.fromEntries(Object.entries(fieldsOf(value)).filter((entry): entry is [string, number] => typeof entry[1] === "number"));
 }
 
-export function isWorthWatching(log: FilmLog, id: FilmId, about: string | number, now: number): boolean {
+export function isWorthWatching(log: FilmLog, id: RareFilm, about: string | number, now: number): boolean {
   const at = log[keyOf(id, about)];
   // A clock that was put back must not hide a film for years.
   return at === undefined || now < at || now - at >= REST[id];
 }
 
 /** The log after a film was shown. */
-export function withFilm(log: FilmLog, id: FilmId, about: string | number, now: number): FilmLog {
+export function withFilm(log: FilmLog, id: RareFilm, about: string | number, now: number): FilmLog {
   const kept = Object.entries({ ...log, [keyOf(id, about)]: now })
     .sort(([, a], [, b]) => b - a)
     .slice(0, MOST_KEPT);

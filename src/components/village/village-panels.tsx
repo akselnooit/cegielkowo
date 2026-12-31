@@ -7,6 +7,7 @@ import {
   BrickWall,
   Check,
   ChevronsDown,
+  Clapperboard,
   Coins,
   Eye,
   Handshake,
@@ -497,6 +498,10 @@ export function HomeCard({
     <Sheet label={pl.world.rename} onClose={onClose}>
       <div className={`${panelBody} pt-16`}>
         <NameForm action="rename" initial={name} submit={pl.world.save} onNamed={onRenamed} />
+        <a href="/welcome" className={`${bigButton} mt-4 bg-brass text-paper text-xl`}>
+          <Clapperboard className="w-7 h-7" />
+          {pl.welcome.title}
+        </a>
         <button type="button" onClick={() => void leave()} className={`${quietButton} mt-4`}>
           <LogOut className="w-5 h-5" />
           {pl.world.logout}

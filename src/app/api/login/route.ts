@@ -5,6 +5,7 @@ import { REQUEST_SECONDS, pickUpLogin, requestLogin } from "@/server/auth/login-
 import { cookieOptions, startSession } from "@/server/auth/session";
 import { botName, isBotReady } from "@/server/auth/telegram";
 import { isTooEager } from "@/server/patience";
+import { isShared } from "@/server/profiles";
 
 const REQUEST_COOKIE = "cegielkowo_login";
 
@@ -27,6 +28,7 @@ export async function GET() {
   if (!id || !key) return json({ state: "expired" });
   const login = await pickUpLogin(id, key);
   if (login.state !== "waiting") jar.delete(REQUEST_COOKIE);
-  if (login.state === "confirmed") await startSession(login.playerId);
-  return json({ state: login.state });
+  if (login.state !== "confirmed") return json({ state: login.state });
+  await startSession(login.signed);
+  return json({ state: login.state, isShared: await isShared(login.signed.accountId) });
 }

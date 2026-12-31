@@ -6,6 +6,8 @@ import { createRandom } from "@/lib/random";
 const BLUE = color(0xbfe3f4);
 /** White, rosy in the evening light, or heavy and dark. */
 const CLOUD = new THREE.Color(themed(0xffffff, 0xfff3fa, 0x3f5f80));
+/** What is left of the light at night. */
+const NIGHT = new THREE.Color(0x15132e);
 const FAR = 150;
 /** Where the haze begins and ends on foot. From higher up one sees further. */
 const HAZE = { from: 45, to: 130, clearer: 2 };
@@ -22,6 +24,8 @@ export class Sky {
   private readonly fog = new THREE.Fog(BLUE, HAZE.from, HAZE.to);
   private readonly puffs: { x: number; y: number; z: number; size: number }[] = [];
   private readonly matrix = new THREE.Matrix4();
+  private readonly blue = BLUE.clone();
+  private readonly cloud = CLOUD.clone();
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -40,9 +44,16 @@ export class Sky {
   }
 
   show(on: boolean): void {
-    this.scene.background = on ? BLUE : this.meadow;
+    this.scene.background = on ? this.blue : this.meadow;
     this.scene.fog = on ? this.fog : null;
     this.clouds.mesh.visible = on;
+  }
+
+  /** Makes the sky darker: 1 is the middle of the night. */
+  dim(night: number): void {
+    this.blue.lerpColors(BLUE, NIGHT, night);
+    this.cloud.lerpColors(CLOUD, NIGHT, night * 0.85);
+    this.fog.color.copy(this.blue);
   }
 
   /** `high` is how far the eye is above the ground. */
@@ -58,7 +69,7 @@ export class Sky {
       this.matrix
         .makeScale(puff.size * 1.25, puff.size * 0.62, puff.size)
         .setPosition(around(puff.x + clock * 0.7, x), puff.y, around(puff.z, z));
-      this.clouds.add(this.matrix, CLOUD);
+      this.clouds.add(this.matrix, this.cloud);
     }
     this.clouds.end();
   }

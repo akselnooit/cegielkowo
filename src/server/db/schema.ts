@@ -1,12 +1,21 @@
-import { bigint, index, integer, jsonb, pgTable, primaryKey, serial, smallint, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, serial, smallint, text, timestamp } from "drizzle-orm/pg-core";
 
 const moment = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => moment("created_at").notNull().defaultNow();
 
 /** Whoever has signed in. Only the number of the Telegram account is kept, no name and no picture. */
-export const players = pgTable("players", {
+export const accounts = pgTable("accounts", {
   id: serial("id").primaryKey(),
   telegramId: text("telegram_id").notNull().unique(),
+  createdAt: createdAt(),
+});
+
+/** Somebody who plays. Every child of a family has a village, so an account can have several players. */
+export const players = pgTable("players", {
+  id: serial("id").primaryKey(),
+  accountId: integer("account_id")
+    .notNull()
+    .references(() => accounts.id, { onDelete: "cascade" }),
   gold: integer("gold").notNull().default(0),
   bricks: integer("bricks").notNull().default(0),
   /** How far the player has got in each game; read with the parsers in `src/lib`. */
@@ -28,16 +37,55 @@ export const players = pgTable("players", {
   points: integer("points").notNull().default(0),
   /** The bag and the flag of the player in the cave, see `src/lib/cave-kit.ts`; null until the first visit. */
   cave: jsonb("cave"),
+  /** Whether the creatures have already told the player what the game is about. */
+  welcomed: boolean("welcomed").notNull().default(false),
   createdAt: createdAt(),
 });
 
 /** Devices that are signed in. The cookie holds a random key, the database only its hash. */
 export const sessions = pgTable("sessions", {
   keyHash: text("key_hash").primaryKey(),
+  /** Whose device it is, and who plays on it right now. */
+  accountId: integer("account_id")
+    .notNull()
+    .references(() => accounts.id, { onDelete: "cascade" }),
   playerId: integer("player_id")
     .notNull()
     .references(() => players.id, { onDelete: "cascade" }),
   createdAt: createdAt(),
+});
+
+/** Players of other accounts who may play here as well, because a grown-up has said so, see `src/lib/profiles.ts`. */
+export const visits = pgTable(
+  "visits",
+  {
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    playerId: integer("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    /** Until when; null for good. */
+    until: moment("until"),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ columns: [table.accountId, table.playerId] })]
+);
+
+/** The questions a grown-up has to answer before a player of another account may play here. One at a time. */
+export const quizzes = pgTable("quizzes", {
+  accountId: integer("account_id")
+    .primaryKey()
+    .references(() => accounts.id, { onDelete: "cascade" }),
+  /** Who wants to play. */
+  playerId: integer("player_id")
+    .notNull()
+    .references(() => players.id, { onDelete: "cascade" }),
+  /** See `src/lib/quiz.ts`; null once they were answered, rightly or not. */
+  questions: jsonb("questions"),
+  /** Wrong answers in a row. */
+  misses: integer("misses").notNull().default(0),
+  changedAt: moment("changed_at").notNull().defaultNow(),
 });
 
 /** A device that waits for its owner to say yes in Telegram. */

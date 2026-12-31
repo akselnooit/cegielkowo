@@ -121,6 +121,35 @@
   animation: refill linear;
 }
 
+/** The pictures of the story for somebody new come one after the other. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  70% {
+    transform: scale(1.25);
+  }
+}
+.pop-in {
+  animation: pop-in 0.4s ease-out both;
+}
+/** A button that wants to be pressed. */
+@keyframes beckon {
+  50% {
+    transform: scale(1.12);
+  }
+}
+.beckon {
+  animation: beckon 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop-in,
+  .beckon {
+    animation: none;
+  }
+}
+
 /** The bars of a little film close in from above and below. */
 @keyframes film-bar {
   from {

@@ -10,8 +10,9 @@
 ## Privacy
 - This repository is public. No names, addresses, host names, tokens or other private details in code, tests,
   commits or issues.
-- The game keeps the number of a Telegram account and nothing else about a person. Players see villages of others,
-  never whose they are. Texts of players are limited to names of villages, and those are checked
+- The game keeps the number of a Telegram account and nothing else about a person: which villages belong to it, and
+  which others a grown-up has let in, but no names or ages of children. Players see villages of others, never whose they
+  are. Texts of players are limited to names of villages, and those are checked
   (`src/lib/village-name.ts`). There is no chat.
 
 ## Code

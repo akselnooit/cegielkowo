@@ -57,6 +57,13 @@
       "when": 1798745787231,
       "tag": "0007_no_shooting_range",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798747211612,
+      "tag": "0008_accounts_and_visits",
+      "breakpoints": true
     }
   ]
 }
