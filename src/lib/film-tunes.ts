@@ -16,7 +16,7 @@ const scoreOf = (bars: readonly string[], chords: Parameters<typeof played>[1], 
   beatSeconds: 60 / beatsAMinute,
 });
 
-/** The ski jump has its own music, and in a replay one hears what has happened. */
+/** In a replay one hears what has happened, and the ball has music of its own. */
 export const FILM_SCORES: Partial<Record<FilmId, Score>> = {
   trade: scoreOf(ON_THE_ROAD, ["C", "F", "G", "C"], 127),
   castle: scoreOf(FANFARE, ["C", "F", "G", "C"], 138),

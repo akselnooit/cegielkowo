@@ -28,7 +28,7 @@ const WHITE = 0xffffff;
 const GOLD = 0xf3bb35;
 const PINK = 0xef8fa6;
 
-export interface Piece {
+interface Piece {
   shape: THREE.BufferGeometry;
   color: number;
   at: Triple;
@@ -37,7 +37,7 @@ export interface Piece {
 }
 
 /** The few shapes every figure is made of. */
-export class AvatarKit {
+class AvatarKit {
   readonly ball = new THREE.SphereGeometry(1, 16, 12);
   /** The upper half of a ball, a little more than half so that it closes behind the ears. */
   readonly cap = new THREE.SphereGeometry(1, 16, 9, 0, Math.PI * 2, 0, Math.PI * 0.54);
@@ -54,7 +54,7 @@ export class AvatarKit {
   }
 }
 
-export function joined(pieces: readonly Piece[]): THREE.BufferGeometry {
+function joined(pieces: readonly Piece[]): THREE.BufferGeometry {
   const shapes = pieces.map(({ shape, color, at, size = [1, 1, 1], turn = [0, 0, 0] }) => {
     const place = new THREE.Matrix4().compose(
       new THREE.Vector3(...at),
@@ -193,24 +193,6 @@ function hatPieces({ ball, cap, tube, cone }: AvatarKit, hat: number): Piece[] {
   }
 }
 
-/** The head of a figure around its middle: the face, the hair and the hat. */
-export function headPieces(kit: AvatarKit, look: Look): Piece[] {
-  const { ball, smile } = kit;
-  const skin = SKINS[look.skin];
-  return [
-    { shape: ball, color: skin, at: [0, 0, 0], size: [0.43, 0.41, 0.4] },
-    ...[-1, 1].flatMap((side): Piece[] => [
-      { shape: ball, color: DARK, at: [side * 0.15, 0.03, 0.37], size: [0.055, 0.075, 0.035] },
-      { shape: ball, color: WHITE, at: [side * 0.15 + 0.018, 0.06, 0.4], size: [0.018, 0.022, 0.012] },
-      { shape: ball, color: PINK, at: [side * 0.26, -0.09, 0.31], size: [0.065, 0.04, 0.03] },
-      { shape: ball, color: skin, at: [side * 0.42, 0, 0], size: [0.07, 0.09, 0.06] },
-    ]),
-    { shape: smile, color: DARK, at: [0, -0.1, 0.385], size: [0.085, 0.07, 0.07], turn: [0, 0, Math.PI] },
-    ...hairPieces(kit, FLAT_HAIR.has(look.hat) && look.hair > 2 ? 0 : look.hair, HAIR_COLORS[look.hairColor]),
-    ...hatPieces(kit, look.hat),
-  ];
-}
-
 /** What a style adds to a figure, and what it changes about the usual clothes. */
 interface Costume {
   body: Piece[];
@@ -323,7 +305,7 @@ export class AvatarModel {
 
   constructor(look: Look, coat: THREE.Material, tool: Tool | null = null) {
     const kit = new AvatarKit();
-    const { ball, tube } = kit;
+    const { ball, tube, smile } = kit;
     const skin = SKINS[look.skin];
     const outfit = OUTFITS[look.outfit];
     const costume: Costume =
@@ -350,7 +332,19 @@ export class AvatarModel {
       { shape: ball, color: WHITE, at: [0, 0.94 + down, 0.262], size: [0.045, 0.045, 0.03] },
       ...lowered(costume.body),
     ]);
-    const head = this.add(this.middle, [...headPieces(kit, look), ...costume.head]);
+    const head = this.add(this.middle, [
+      { shape: ball, color: skin, at: [0, 0, 0], size: [0.43, 0.41, 0.4] },
+      ...[-1, 1].flatMap((side): Piece[] => [
+        { shape: ball, color: DARK, at: [side * 0.15, 0.03, 0.37], size: [0.055, 0.075, 0.035] },
+        { shape: ball, color: WHITE, at: [side * 0.15 + 0.018, 0.06, 0.4], size: [0.018, 0.022, 0.012] },
+        { shape: ball, color: PINK, at: [side * 0.26, -0.09, 0.31], size: [0.065, 0.04, 0.03] },
+        { shape: ball, color: skin, at: [side * 0.42, 0, 0], size: [0.07, 0.09, 0.06] },
+      ]),
+      { shape: smile, color: DARK, at: [0, -0.1, 0.385], size: [0.085, 0.07, 0.07], turn: [0, 0, Math.PI] },
+      ...hairPieces(kit, FLAT_HAIR.has(look.hat) && look.hair > 2 ? 0 : look.hair, HAIR_COLORS[look.hairColor]),
+      ...hatPieces(kit, look.hat),
+      ...costume.head,
+    ]);
     head.position.y = HEAD + down;
 
     const limb = (side: number, [x, y, z]: Triple, pieces: Piece[]) => {

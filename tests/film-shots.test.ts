@@ -16,8 +16,6 @@ import {
   type Shot,
 } from "@/lib/film-shots";
 import { FILM_SECONDS } from "@/lib/films";
-import { JUMP_SCENES, bowTo, hitSight, jumpSight, jumperAt, landedAt } from "@/lib/malinka-film";
-import { TABLE, TRACK, groundHeight, heightOn, jumpLength } from "@/lib/malinka-ground";
 import { VILLAGE_EDGE, WORLD_GAP, cellAt, measured, placeAlong, wagonRoute } from "@/lib/world";
 
 const STEP = 1 / 30;
@@ -129,46 +127,6 @@ describe("the camera around a fight", () => {
         }
       }
     }
-  });
-});
-
-describe("the film of the ski jump", () => {
-  it("shows a good jump, faster and faster down the track and down to the valley", () => {
-    const { leaves, lands } = JUMP_SCENES;
-    const jumps = momentsOf(0, FILM_SECONDS.jump).map(jumperAt);
-    expect(jumps.every(({ z }, i) => i === 0 || z >= jumps[i - 1].z)).toBe(true);
-    expect(jumperAt(leaves).z).toBeCloseTo(TABLE.z, 1);
-    expect(jumpLength(jumperAt(lands).z)).toBeGreaterThan(110);
-    expect(jumpLength(jumperAt(lands).z)).toBeLessThan(134);
-    for (const seconds of momentsOf(leaves, lands)) {
-      const { x, y, z, flies } = jumperAt(seconds);
-      expect(flies).toBe(true);
-      expect(y).toBeGreaterThanOrEqual(groundHeight(x, z));
-    }
-  });
-
-  it("never sinks into the hill or into the track, and gets to the chair of the player", () => {
-    const seat = { x: -32, y: 4, z: 6 };
-    const eyes = momentsOf(0, FILM_SECONDS.jump).map((seconds) => {
-      const { eye } = jumpSight(seconds);
-      if (eye.z < TABLE.z && Math.abs(eye.x) < 3.5) expect(eye.y).toBeGreaterThan(heightOn(TRACK, eye.z) + 1);
-      expect(eye.y).toBeGreaterThan(groundHeight(eye.x, eye.z) + 0.6);
-      return { eye: bowTo(eye, seat, landedAt(seconds, FILM_SECONDS.jump)) };
-    });
-    expect(widestStep(eyes)).toBeLessThan(1.8);
-    expect(landedAt(FILM_SECONDS.jump, FILM_SECONDS.jump)).toBe(1);
-    expect(gap(eyes.at(-1)!.eye, seat)).toBeLessThan(0.6);
-  });
-
-  it("goes with the snowball from the one who has thrown it to the one who is hit", () => {
-    const [by, beaten] = [{ x: 0, y: 3, z: -20 }, { x: 4, y: 0, z: 12 }];
-    const all = (_from: Spot, to: Spot) => to;
-    const before = hitSight(by, beaten, -1.2, all);
-    const after = hitSight(by, beaten, 0.9, all);
-    expect(gap(before.eye, by)).toBeLessThan(4);
-    expect(gap(after.eye, beaten)).toBeLessThan(6);
-    // Whoever has thrown is still on the other side of the picture.
-    expect(gap(after.eye, by)).toBeLessThan(gap(beaten, by));
   });
 });
 

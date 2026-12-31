@@ -5,8 +5,6 @@ import { Arena } from "@/server/arena";
 import { Balls } from "@/server/balls";
 import { addPoints } from "@/server/board";
 import { LiveCave } from "@/server/live-cave";
-import { LiveMalinka } from "@/server/live-malinka";
-import { hillBest, launcherOf, payRound, saveMatch } from "@/server/malinka";
 import { OnFoot, type Place } from "@/server/on-foot";
 import { GameRooms } from "@/server/rooms";
 import { shownOf, type Visitor } from "@/server/seats";
@@ -100,7 +98,6 @@ interface Live {
   world: LiveWorld;
   rooms: GameRooms;
   cave: LiveCave;
-  malinka: LiveMalinka;
 }
 
 declare global {
@@ -117,9 +114,8 @@ function open(): Live {
   const arena = new Arena(Date.now);
   const rooms: GameRooms = new GameRooms(Date.now, onChange);
   const cave: LiveCave = new LiveCave(Date.now, onChange, onPoints, arena);
-  const malinka: LiveMalinka = new LiveMalinka(Date.now, { pay: payRound, save: saveMatch, best: hillBest, paint: launcherOf }, onChange);
-  const world: LiveWorld = new LiveWorld(Date.now, () => [...rooms.players(), ...cave.players(), ...malinka.players()], onPoints, arena);
-  return { world, rooms, cave, malinka };
+  const world: LiveWorld = new LiveWorld(Date.now, () => [...rooms.players(), ...cave.players()], onPoints, arena);
+  return { world, rooms, cave };
 }
 
 const live = (): Live => (globalThis.__cegielkowoLive ??= open());
@@ -134,8 +130,4 @@ export function gameRooms(): GameRooms {
 
 export function liveCave(): LiveCave {
   return live().cave;
-}
-
-export function liveMalinka(): LiveMalinka {
-  return live().malinka;
 }

@@ -10,7 +10,7 @@ import { Fireworks } from "@/components/shared/fireworks";
 import { PartBatch } from "@/components/shared/part-batch";
 import { color, hue, themed } from "@/components/theme/theme";
 import { MapBuildings } from "@/components/village/map-buildings";
-import { DOOR_IDS, DoorWalk, doorOf, frontOf, isNearDoor, type DoorId } from "@/components/village/door-walk";
+import { MineWalk, frontOf, isNearDoor, mineDoor } from "@/components/village/mine-walk";
 import { villageObstacles } from "@/components/village/obstacles";
 import { Sky } from "@/components/village/sky";
 import { PetShapes } from "@/components/village/village-pets";
@@ -112,7 +112,6 @@ const THOUGHTS: Record<BuildingId, string> = {
   tower: "🔭",
   palace: "🎶",
   barracks: "🛡️",
-  range: "🎯",
   castle: "👑",
 };
 
@@ -196,8 +195,8 @@ export class WorldScene {
   onSound: (type: string) => void = () => {};
   /** Where the figure was when the player began to look from above. */
   private left: Step | null = null;
-  /** The figure is on its way through a door and does not listen to anybody. */
-  private doorWalk: DoorWalk | null = null;
+  /** The figure is on its way into a mine and does not listen to anybody. */
+  private mineWalk: MineWalk | null = null;
   /**
    * For a princess on foot: the villages of the other princesses. An arrow points to the closest one who is
    * on foot, or else to the closest of these villages. Null when nobody is looked for.
@@ -379,29 +378,25 @@ export class WorldScene {
     this.sky.show(true);
   }
 
-  private doorBeside(building: DoorId): Point | null {
+  /** The door of the mine right beside the figure, or null. */
+  mineAhead(): Point | null {
     const { walker } = this;
     const settlement = walker && this.byCell.get(keyOf(cellAt(walker)));
-    const door = settlement ? doorOf(building, settlement.village, settlement.middle) : null;
+    const door = settlement ? mineDoor(settlement.village, settlement.middle) : null;
     return walker && door && isNearDoor(walker, door) ? door : null;
   }
 
-  /** The building right beside the figure that leads to another place, or null. */
-  doorAhead(): DoorId | null {
-    return DOOR_IDS.find((building) => this.doorBeside(building) !== null) ?? null;
-  }
-
-  /** The figure walks through the door beside it, or through the one at home for somebody who looks from above. */
-  enter(building: DoorId, name: string, look: Look, tool: Tool | null, onInside: () => void): void {
-    const door = this.doorBeside(building) ?? (this.home && doorOf(building, this.home.village, this.ownMiddle));
-    if (!door || this.doorWalk) return;
+  /** The figure walks into the mine beside it, or into the one at home for somebody who looks from above. */
+  enterMine(name: string, look: Look, tool: Tool | null, onInside: () => void): void {
+    const door = this.mineAhead() ?? (this.home && mineDoor(this.home.village, this.ownMiddle));
+    if (!door || this.mineWalk) return;
     const isSudden = this.walker === null;
     if (isSudden) {
       this.walker = new Walker(frontOf(door), name, look);
       this.walker.tool = tool;
       this.sky.show(true);
     }
-    this.doorWalk = new DoorWalk(door, onInside, isSudden);
+    this.mineWalk = new MineWalk(door, onInside, isSudden);
   }
 
   /** Every village the figure can jump to, its own first and then the closest. */
@@ -509,7 +504,7 @@ export class WorldScene {
 
   private walk(walker: Walker, dt: number): void {
     const walls = this.wallsAround(walker);
-    if (this.doorWalk) this.doorWalk.move(walker, dt);
+    if (this.mineWalk) this.mineWalk.move(walker, dt);
     else walker.move(dt, walls);
     const { height, slope, most } = WorldCamera.behind;
     const sight = clearSight(walker, walker.turn + Math.PI, height, slope, most, walls);
@@ -613,7 +608,7 @@ export class WorldScene {
   private remember(figures: readonly Figure[]): void {
     if (!this.walker || this.walker.life === null) return;
     const replay = this.fights.watch(this.clock, figures, this.stage.isUpright, this.free);
-    if (!replay || this.doorWalk || !this.wantsReplay()) return;
+    if (!replay || this.mineWalk || !this.wantsReplay()) return;
     const stage = { ...replay.middle, wide: 5.5, deep: 5.5 };
     const play = (seconds: number, before: number) => ({ ...replay.frame(seconds, before), stage, veil: Math.max(0, 1 - seconds / 0.3) });
     this.begin("replay", replay.seconds, true, play, () => this.fights.forget());

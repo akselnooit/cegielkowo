@@ -7,8 +7,8 @@
 import { fieldsOf } from "@/lib/values";
 import { HIGHEST_FLOOR, type BuildingId } from "@/lib/village";
 
-/** The first wagon to a village, a castle, a rocket, any other big building, both realms, the ball, the ski jump, and a fight once more. */
-export type FilmId = "trade" | "castle" | "rocket" | "built" | "arena" | "palace" | "ball" | "jump" | "replay";
+/** The first wagon to a village, a castle, a rocket, any other big building, both realms, the ball, and a fight once more. */
+export type FilmId = "trade" | "castle" | "rocket" | "built" | "arena" | "palace" | "ball" | "replay";
 
 /** Seconds from the beginning to the end. A replay is as long as what it shows. */
 export const FILM_SECONDS: Record<Exclude<FilmId, "replay">, number> = {
@@ -19,7 +19,6 @@ export const FILM_SECONDS: Record<Exclude<FilmId, "replay">, number> = {
   arena: 6.8,
   palace: 6.8,
   ball: 4.2,
-  jump: 6.4,
 };
 
 /** Whoever holds the button wants to go on, so everything goes that much faster. */
@@ -35,7 +34,6 @@ const REST: Record<FilmId, number> = {
   arena: HOUR,
   palace: HOUR,
   ball: HOUR,
-  jump: HOUR,
   replay: 30_000,
 };
 /** A device remembers only the latest ones. */
@@ -66,7 +64,7 @@ export function withFilm(log: FilmLog, id: FilmId, about: string | number, now: 
 }
 
 /** Buildings whose first step already opens something new. */
-const OPENERS: readonly BuildingId[] = ["market", "mine", "palace", "barracks", "range"];
+const OPENERS: readonly BuildingId[] = ["market", "mine", "palace", "barracks"];
 
 /** The film for a building that has just reached a step, or null when it is one of the many small ones. */
 export function filmOfBuilding(building: BuildingId, floor: number): "castle" | "rocket" | "built" | null {

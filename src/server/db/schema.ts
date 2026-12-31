@@ -28,8 +28,6 @@ export const players = pgTable("players", {
   points: integer("points").notNull().default(0),
   /** The bag and the flag of the player in the cave, see `src/lib/cave-kit.ts`; null until the first visit. */
   cave: jsonb("cave"),
-  /** Matches on the ski jump, see `src/lib/malinka-record.ts`. That somebody has said how old they are is kept nowhere. */
-  malinka: jsonb("malinka").notNull().default({}),
   createdAt: createdAt(),
 });
 

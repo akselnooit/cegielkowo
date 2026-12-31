@@ -1,6 +1,6 @@
 "use client";
 
-import { CarFront, Eye, Footprints, Gift, PawPrint, Pickaxe, Target, Users, Worm } from "lucide-react";
+import { CarFront, Eye, Footprints, Gift, PawPrint, Pickaxe, Users, Worm } from "lucide-react";
 import { Face } from "@/components/people/face";
 import type { Icon } from "@/components/shared/game-ui";
 import { Sheet } from "@/components/shared/sheet";
@@ -13,7 +13,6 @@ const DOING: Record<Present["doing"], Icon> = {
   walking: Footprints,
   looking: Eye,
   cave: Pickaxe,
-  malinka: Target,
   pets: PawPrint,
   snakes: Worm,
   creatures: Users,

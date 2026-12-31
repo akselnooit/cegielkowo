@@ -33,7 +33,6 @@ const LOOKS: Record<BuildingId, [Kind, Hue, Hue]> = {
   tower: ["tower", "stone", "blue"],
   palace: ["tower", "white", "pink"],
   barracks: ["house", "darkStone", "terracotta"],
-  range: ["house", "wood", "blue"],
   castle: ["house", "stone", "red"],
 };
 

@@ -52,9 +52,7 @@ export class Seats<Message, S extends Seat<Message>> {
 
   constructor(
     private readonly clock: () => number,
-    private readonly onLeft: (seat: S) => void,
-    /** For a game that is quicker than walking around, a device has to say more. */
-    private readonly wordsASecond = WORDS
+    private readonly onLeft: (seat: S) => void
   ) {}
 
   /** Gives a device a seat, or null when all are taken. */
@@ -67,7 +65,7 @@ export class Seats<Message, S extends Seat<Message>> {
     if (own.length >= MOST_SEATS_OF_A_PLAYER) this.leave(own[0][0]);
     if (this.byKey.size >= MOST_SEATS) return null;
     const key = crypto.randomBytes(18).toString("base64url");
-    const seat = { ...from, ...more, key, who: ++this.last, heardAt: this.clock(), words: this.wordsASecond } as unknown as S;
+    const seat = { ...from, ...more, key, who: ++this.last, heardAt: this.clock(), words: WORDS } as unknown as S;
     this.byKey.set(key, seat);
     return seat;
   }
@@ -81,7 +79,7 @@ export class Seats<Message, S extends Seat<Message>> {
     const seat = this.byKey.get(key);
     if (!seat) return null;
     const now = this.clock();
-    seat.words = Math.min(this.wordsASecond, seat.words + ((now - seat.heardAt) / 1000) * this.wordsASecond);
+    seat.words = Math.min(WORDS, seat.words + ((now - seat.heardAt) / 1000) * WORDS);
     seat.heardAt = now;
     return seat;
   }

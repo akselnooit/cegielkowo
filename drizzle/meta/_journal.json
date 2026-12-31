@@ -50,6 +50,13 @@
       "when": 1798379092323,
       "tag": "0006_malinka",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798745787231,
+      "tag": "0007_no_shooting_range",
+      "breakpoints": true
     }
   ]
 }

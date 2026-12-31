@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronsDown, ChevronsUp, Pickaxe, Target } from "lucide-react";
+import { ChevronsDown, Pickaxe } from "lucide-react";
 import { AttackButtons, LockedAttack } from "@/components/arena/attack-buttons";
 import { BoardButton, BoardSheet, BoardSide, useBoard } from "@/components/arena/board";
 import { BallNotice, BallSheet } from "@/components/ball/ball-notice";
@@ -28,7 +28,6 @@ import { usePresence } from "@/components/shared/use-presence";
 import { useSounds } from "@/components/shared/use-sounds";
 import { BrickworksView } from "@/components/village/brickworks-view";
 import { SkyControls } from "@/components/village/sky-controls";
-import type { DoorId } from "@/components/village/door-walk";
 import { useWorld } from "@/components/village/use-world";
 import { watchGestures } from "@/components/village/village-gestures";
 import { BuildingCard, BuildingPicker, HomeCard, SellPanel, VillageCard } from "@/components/village/village-panels";
@@ -66,7 +65,7 @@ type Open =
 
 /** A finished step is worth watching before the next question comes up. */
 const LAST_LOOK = 1_500;
-/** Milliseconds until it is dark in the mine, or white in front of the ski jump. */
+/** Milliseconds until it is dark in the mine. */
 const DARK = 420;
 /** The realm the player is on the way to while the page begins anew, and for how many milliseconds that is true. */
 const ARRIVING = "cegielkowo_arriving";
@@ -78,9 +77,6 @@ function takeArrival(): unknown {
   forget(ARRIVING);
   return typeof at === "number" && Math.abs(Date.now() - at) < ON_THE_WAY ? realm : null;
 }
-
-/** Where the doors lead to. */
-const BEHIND: Record<DoorId, string> = { mine: "/cave", range: "/malinka" };
 
 /** The player as they are seen in a film of their village. */
 const starOf = ({ id, name, look, realm }: Home) => ({ name, look: look ?? randomLook(id), tool: TOOLS[realm] });
@@ -109,10 +105,10 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   const [wins, setWins] = useState(0);
   const [isGhost, setIsGhost] = useState(false);
   const [ball, setBall] = useState<BallNews | null>(null);
-  /** The door of a mine or a shooting range is right beside the figure. */
-  const [door, setDoor] = useState<DoorId | null>(null);
-  /** On the way through such a door: first on foot, and then out of sight. */
-  const [leaving, setLeaving] = useState<{ through: DoorId; isInside: boolean } | null>(null);
+  /** The door of a mine is right beside the figure. */
+  const [atMine, setAtMine] = useState(false);
+  /** On the way down into the cave: first through the door, and then into the dark. */
+  const [descent, setDescent] = useState<"walking" | "dark" | null>(null);
   /** A little film is shown, and until it is over there is nothing to press. */
   const [film, setFilm] = useState<FilmId | null>(null);
   /** It gets dark before the page begins anew in another realm. */
@@ -198,7 +194,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
         // React keeps the value when it is the same, so this costs nothing while nothing changes.
         setLooking(scene.lookedAt());
         setInMarket(scene.inMarket);
-        setDoor(scene.doorAhead());
+        setAtMine(scene.mineAhead() !== null);
         setFilm(scene.filming);
       },
       afterFrame: () => {},
@@ -457,19 +453,19 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
     setWalking(true);
   }
 
-  /** Walks into the mine, where the lift goes down into the cave, or into the shooting range and up to the ski jump. */
-  function goThrough(through: DoorId) {
+  /** Walks into the mine, where the lift is, and from there on down in the cave. */
+  function goDown() {
     sounds.unlock();
     sounds.play([{ type: "opened" }]);
     setOpen(null);
-    setLeaving({ through, isInside: false });
-    // What is needed there can come in while the figure walks.
-    void (through === "mine" ? import("@/components/cave/cave-view") : import("@/components/malinka/malinka-view"));
-    sceneRef.current?.enter(through, home.name, home.look ?? randomLook(home.id), TOOLS[realm], () => {
-      setLeaving({ through, isInside: true });
+    setDescent("walking");
+    // What is needed below can come in while the figure walks.
+    void import("@/components/cave/cave-view");
+    sceneRef.current?.enterMine(home.name, home.look ?? randomLook(home.id), TOOLS[realm], () => {
+      setDescent("dark");
       window.setTimeout(() => {
         sounds.handOver();
-        router.push(BEHIND[through]);
+        router.push("/cave");
       }, DARK);
     });
   }
@@ -554,8 +550,8 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
   const visited = neighbours.find(({ id }) => id === looking);
   const place = atHome ? home.name : (visited?.name ?? null);
   const barracks = gateFloor(home.village, "arena");
-  /** On the way through a door or in a film there is nothing to press. */
-  const isAway = leaving !== null || film !== null;
+  /** On the way into the mine or in a film there is nothing to press. */
+  const isAway = descent !== null || film !== null;
 
   return (
     <div className="fixed inset-0 z-50 bg-paper text-ink">
@@ -591,20 +587,20 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
         />
       )}
 
-      {door && !isAway && open === null && (
+      {atMine && !isAway && open === null && (
         <button
           type="button"
-          aria-label={door === "mine" ? pl.cave.goDown : pl.malinka.enter}
-          onClick={() => goThrough(door)}
+          aria-label={pl.cave.goDown}
+          onClick={goDown}
           className="absolute inset-x-0 mx-auto bottom-[calc(max(1rem,env(safe-area-inset-bottom))+13.5rem)] short:bottom-4 z-20 w-40 h-20 rounded-3xl bg-sage text-paper shadow-card inline-flex items-center justify-center gap-2 active:scale-95 transition-transform"
         >
-          {door === "mine" ? <Pickaxe className="w-11 h-11" /> : <Target className="w-11 h-11" />}
-          {door === "mine" ? <ChevronsDown className="w-11 h-11 animate-bounce" /> : <ChevronsUp className="w-11 h-11 animate-bounce" />}
+          <Pickaxe className="w-11 h-11" />
+          <ChevronsDown className="w-11 h-11 animate-bounce" />
         </button>
       )}
       <div
         aria-hidden="true"
-        className={`absolute inset-0 z-40 transition-opacity duration-300 pointer-events-none ${leaving?.through === "range" ? "bg-white" : "bg-shade"} ${leaving?.isInside || isTurning ? "opacity-100" : "opacity-0"}`}
+        className={`absolute inset-0 z-40 bg-shade transition-opacity duration-300 pointer-events-none ${descent === "dark" || isTurning ? "opacity-100" : "opacity-0"}`}
       />
 
       {!walking && !isAway && (
@@ -708,7 +704,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
           onCollect={() => void collect(open.plot)}
           onChange={() => setOpen({ what: "picker", plot: open.plot })}
           onEnter={() => setOpen({ what: "brickworks", plot: open.plot })}
-          onDoor={goThrough}
+          onCave={goDown}
           onFindPartner={openMap}
           onRealm={(behind) => setOpen({ what: "realm", realm: behind })}
           onSell={() => setOpen({ what: "sell", plot: open.plot })}

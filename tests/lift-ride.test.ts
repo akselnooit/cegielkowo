@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DoorWalk, doorOf, frontOf, isNearDoor } from "@/components/village/door-walk";
+import { MineWalk, frontOf, isNearDoor, mineDoor } from "@/components/village/mine-walk";
 import { Walker } from "@/components/people/walker";
 import { randomLook } from "@/lib/avatar";
 import { CAVE_SCORE, RIDE_SCORE } from "@/lib/cave-tunes";
@@ -66,9 +66,9 @@ describe("the way into the mine", () => {
   const mine = (bricks: number): Village => [{ plot: 12, building: "mine", bricks, gathered: 0 }];
 
   it("is open as soon as the first step is built", () => {
-    expect(doorOf("mine", [], middle)).toBeNull();
-    expect(doorOf("mine", mine(stepPrice("mine", 1) - 1), middle)).toBeNull();
-    const door = doorOf("mine", mine(stepPrice("mine", 1)), middle)!;
+    expect(mineDoor([], middle)).toBeNull();
+    expect(mineDoor(mine(stepPrice("mine", 1) - 1), middle)).toBeNull();
+    const door = mineDoor(mine(stepPrice("mine", 1)), middle)!;
     expect(isNearDoor(frontOf(door), door)).toBe(false);
     expect(isNearDoor({ x: door.x + 1, z: door.z + 1.5 }, door)).toBe(true);
     // Every player gets there with two rounds of any game.
@@ -77,11 +77,11 @@ describe("the way into the mine", () => {
   });
 
   it("leads through the door and into the dark, and tells it once", () => {
-    const door = doorOf("mine", mine(15), middle)!;
+    const door = mineDoor(mine(15), middle)!;
     for (const isSudden of [true, false]) {
       const walker = new Walker(frontOf(door), "Wioska", randomLook(1));
       let times = 0;
-      const walk = new DoorWalk(door, () => times++, isSudden);
+      const walk = new MineWalk(door, () => times++, isSudden);
       let seconds = 0;
       for (; seconds < 6; seconds += 1 / 60) walk.move(walker, 1 / 60);
       expect(times).toBe(1);

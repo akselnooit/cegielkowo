@@ -7,7 +7,6 @@ import {
   BrickWall,
   Check,
   ChevronsDown,
-  ChevronsUp,
   Coins,
   Eye,
   Handshake,
@@ -19,7 +18,6 @@ import {
   Play,
   RefreshCw,
   Star,
-  Target,
   X,
 } from "lucide-react";
 import { NameForm } from "@/components/door/name-form";
@@ -27,10 +25,8 @@ import { ask } from "@/components/shared/ask";
 import { leaveTo } from "@/components/shared/leave-to";
 import { Sheet, bigButton } from "@/components/shared/sheet";
 import { RealmSign } from "@/components/realm/realm-panel";
-import type { DoorId } from "@/components/village/door-walk";
 import { buildingPictures } from "@/components/village/village-pictures";
 import { pl } from "@/i18n/pl";
-import { OLD_ENOUGH } from "@/lib/age";
 import { realmBehind, type OtherRealm, type RealmId } from "@/lib/realms";
 import {
   BUILDING_IDS,
@@ -64,15 +60,6 @@ function usePictures(): Partial<Record<BuildingId, string>> {
 export function BuildingPicture({ id, className }: { id: BuildingId; className: string }) {
   const source = usePictures()[id];
   return source ? <img src={source} alt="" draggable={false} className={className} /> : null;
-}
-
-/** What is behind the shooting range is not for small children, and one should know that before the bricks are gone. */
-function AgeSign({ className }: { className: string }) {
-  return (
-    <span className={`rounded-full bg-terracotta text-paper font-semibold tabular-nums inline-flex items-center justify-center ${className}`}>
-      {OLD_ENOUGH}+
-    </span>
-  );
 }
 
 /** Everything that can be built on a free plot, as pictures with the bricks for the first step. */
@@ -112,7 +99,7 @@ export function BuildingPicker({
             <li key={id}>
               <button
                 type="button"
-                aria-label={`${text.buildings[id]}, ${id === "range" ? `${pl.malinka.age.from}, ` : ""}${pl.game.bricks}: ${price}`}
+                aria-label={`${text.buildings[id]}, ${pl.game.bricks}: ${price}`}
                 onClick={() => onChoose(id)}
                 className={`relative w-full rounded-xl border-2 bg-paper-elevated px-1 pt-1 pb-2 flex flex-col items-center ${
                   price <= bricks ? "border-sage" : "border-line"
@@ -129,7 +116,6 @@ export function BuildingPicker({
                     <Extra className="w-5 h-5" />
                   </span>
                 )}
-                {id === "range" && <AgeSign className="absolute left-1.5 top-1.5 h-8 px-2 text-sm" />}
               </button>
             </li>
           );
@@ -149,7 +135,7 @@ export function BuildingCard({
   onCollect,
   onChange,
   onEnter,
-  onDoor,
+  onCave,
   onFindPartner,
   onRealm,
   onSell,
@@ -165,8 +151,8 @@ export function BuildingCard({
   onCollect: () => void;
   onChange: () => void;
   onEnter: () => void;
-  /** Goes down into the cave, or up to the ski jump. */
-  onDoor: (door: DoorId) => void;
+  /** Goes down into the cave. */
+  onCave: () => void;
   onFindPartner: () => void;
   /** Goes through the gate to another realm. */
   onRealm: (realm: OtherRealm) => void;
@@ -217,16 +203,9 @@ export function BuildingCard({
           </button>
         )}
         {site.building === "mine" && floor > 0 && (
-          <button type="button" aria-label={pl.cave.goDown} onClick={() => onDoor("mine")} className={`${bigButton} h-20 bg-sage text-paper`}>
+          <button type="button" aria-label={pl.cave.goDown} onClick={onCave} className={`${bigButton} h-20 bg-sage text-paper`}>
             <Pickaxe className="w-11 h-11" />
             <ChevronsDown className="w-11 h-11 animate-bounce" />
-          </button>
-        )}
-        {site.building === "range" && floor > 0 && (
-          <button type="button" aria-label={`${pl.malinka.enter}. ${pl.malinka.age.from}`} onClick={() => onDoor("range")} className={`${bigButton} h-20 bg-sage text-paper`}>
-            <Target className="w-11 h-11" />
-            <ChevronsUp className="w-11 h-11 animate-bounce" />
-            <AgeSign className="h-9 px-3 text-lg" />
           </button>
         )}
         {realm && floor > 0 && (

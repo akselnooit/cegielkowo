@@ -42,13 +42,10 @@ describe("the building plan of a village", () => {
     expect(rounds).toBeGreaterThan(1200);
     expect(BUILDING_IDS.length).toBeGreaterThan(20);
     expect(BUILDING_IDS.length).toBeLessThan(PLOT_COUNT / 3);
-    // Building the 22 kinds that open nothing took 1365 rounds before the palace, the barracks and the shooting
-    // range came. These three stand beside the plan, and nobody needs them to finish it.
-    const gates = (fullPrice("palace") + fullPrice("barracks") + fullPrice("range")) / ROUND_BRICKS;
+    // Building the 22 kinds that open nothing took 1365 rounds before the palace and the barracks came.
+    const gates = (fullPrice("palace") + fullPrice("barracks")) / ROUND_BRICKS;
     expect(rounds - gates).toBeCloseTo(1365, 0);
-    expect(gates).toBe(450);
-    // The way to the ski jump opens after ten won rounds, as it is with the realms.
-    expect(stepPrice("range", 1) / ROUND_BRICKS).toBe(10);
+    expect(gates).toBe(300);
   });
 
   it("goes up step by step and stops when a building is finished", () => {

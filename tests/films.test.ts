@@ -49,7 +49,7 @@ describe("what is worth a film", () => {
       expect(filmOfBuilding(building, HIGHEST_FLOOR), building).not.toBeNull();
     }
     expect(filmOfBuilding("rocket", HIGHEST_FLOOR)).toBe("rocket");
-    for (const opener of ["market", "mine", "palace", "barracks", "range"] as const) expect(filmOfBuilding(opener, 1)).toBe("built");
+    for (const opener of ["market", "mine", "palace", "barracks"] as const) expect(filmOfBuilding(opener, 1)).toBe("built");
     for (const small of ["garden", "trees", "school", "rocket"] as const) expect(filmOfBuilding(small, 1)).toBeNull();
     expect(filmOfBuilding("market", 2)).toBeNull();
   });
