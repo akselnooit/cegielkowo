@@ -30,6 +30,7 @@ export function Sheet({
         <button
           type="button"
           autoFocus
+          data-back
           aria-label={pl.game.village.close}
           onClick={onClose}
           className="absolute right-3 top-3 z-10 w-11 h-11 rounded-full bg-paper-elevated border border-line inline-flex items-center justify-center"

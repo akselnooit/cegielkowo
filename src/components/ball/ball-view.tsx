@@ -130,14 +130,14 @@ export function BallView({
   const round = "w-14 h-14 rounded-full bg-paper-elevated/95 border border-line shadow-card inline-flex items-center justify-center active:scale-90 transition-transform";
   const Sound = muted ? VolumeX : Volume2;
   return (
-    <section aria-label={text.title} className="absolute inset-0 z-20 bg-meadow">
+    <section data-menu aria-label={text.title} className="absolute inset-0 z-20 bg-meadow">
       <div ref={stageRef} className="absolute inset-0 overflow-hidden">
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
         <canvas ref={labelsRef} className="absolute inset-0 w-full h-full pointer-events-none" />
         {failed && <p className="absolute inset-x-0 top-1/3 px-6 text-center text-base">{pl.game.noGraphics}</p>}
       </div>
       <header className="absolute inset-x-0 top-0 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] flex items-start justify-between">
-        <button type="button" aria-label={text.leave} title={text.leave} onClick={onLeave} className={round}>
+        <button type="button" data-back aria-label={text.leave} title={text.leave} onClick={onLeave} className={round}>
           <Footprints className="w-8 h-8" />
         </button>
         <span className="h-14 w-14 inline-flex items-center justify-center" aria-hidden="true">
@@ -150,12 +150,13 @@ export function BallView({
         </button>
       </header>
       <ul className="absolute inset-x-0 bottom-0 mx-auto max-w-md px-3 pb-[max(1rem,env(safe-area-inset-bottom))] grid grid-cols-3 gap-2">
-        {DANCES.map((id) => {
+        {DANCES.map((id, i) => {
           const Picture = DANCE_ICONS[id];
           return (
             <li key={id}>
               <button
                 type="button"
+                data-first={i === 0 || undefined}
                 aria-label={text.dances[id]}
                 title={text.dances[id]}
                 onPointerDown={() => dance(id)}

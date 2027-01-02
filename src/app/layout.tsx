@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Controller } from "@/components/shared/controller";
 import { pl } from "@/i18n/pl";
 import { THEME_OF } from "@/lib/themes";
 import { currentPlayer } from "@/server/auth/session";
@@ -27,7 +28,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const theme = playerId === null ? "classic" : THEME_OF[await realmOf(playerId)];
   return (
     <html lang="pl" data-theme={theme === "classic" ? undefined : theme}>
-      <body>{children}</body>
+      <body>
+        {children}
+        <Controller />
+      </body>
     </html>
   );
 }

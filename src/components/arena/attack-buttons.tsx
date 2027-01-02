@@ -68,13 +68,27 @@ export function AttackButtons({
     return true;
   }
 
+  /** The mightiest attack that is ready, for a controller with one button for all of them. */
+  function useBest() {
+    const now = performance.now();
+    const best = ATTACK_IDS.findLast((id) => id !== "sword" && barracks >= barracksFor(id) && now >= (ready.current[id] ?? 0));
+    use(best ?? "sword");
+  }
+
   const press = useRef(use);
+  const pressBest = useRef(useBest);
   useEffect(() => {
     press.current = use;
+    pressBest.current = useBest;
   });
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey) return;
+      if (event.code === "KeyB") {
+        pressBest.current();
+        event.preventDefault();
+        return;
+      }
       const digit = /^Digit([1-5])$/.exec(event.code);
       const attack = digit ? ATTACK_IDS[Number(digit[1]) - 1] : event.code === "Space" && !(event.target instanceof HTMLButtonElement) ? "sword" : null;
       if (!attack) return;

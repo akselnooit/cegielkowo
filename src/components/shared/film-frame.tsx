@@ -13,6 +13,7 @@ export function FilmFrame({ film, onHurry }: { film: FilmId; onHurry: (isHurried
   const bar = "absolute inset-x-0 h-[7%] bg-shade";
   return (
     <section
+      data-menu
       aria-label={text[film]}
       className="absolute inset-0 z-30 touch-none"
       onPointerDown={() => onHurry(true)}

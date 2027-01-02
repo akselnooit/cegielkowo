@@ -272,7 +272,7 @@ export function RaceGameView({ player }: { player: Player }) {
 
       {/* MENU: clean top bar & bottom dock leaving the live 3D car unobstructed in the center */}
       {screen === "menu" && !garageOpen && (
-        <div className="absolute inset-0 z-20 flex flex-col justify-between pointer-events-none">
+        <div data-menu className="absolute inset-0 z-20 flex flex-col justify-between pointer-events-none">
           <header className="px-3 pt-[max(0.75rem,env(safe-area-inset-top))] flex items-center justify-between gap-2 pointer-events-auto">
             <div className="flex items-center gap-2">
               <div
@@ -353,6 +353,7 @@ export function RaceGameView({ player }: { player: Player }) {
 
               <button
                 type="button"
+                data-first
                 aria-label={armed ? text.startReady : text.start}
                 onClick={handleStartTap}
                 className={`flex-1 h-20 rounded-2xl font-black text-2xl inline-flex items-center justify-center gap-2 border-2 shadow-2xl transition-all ${
@@ -517,6 +518,7 @@ export function RaceGameView({ player }: { player: Player }) {
           >
             <button
               type="button"
+              data-first
               aria-label={pl.game.resume}
               onClick={() => setScreen("playing")}
               className="w-full h-20 rounded-2xl bg-emerald-500 text-slate-950 font-black inline-flex items-center justify-center"
@@ -602,6 +604,7 @@ export function RaceGameView({ player }: { player: Player }) {
               </button>
               <button
                 type="button"
+                data-first
                 aria-label={text.nextRace}
                 onClick={backToMenu}
                 className="flex-1 h-20 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 font-black inline-flex items-center justify-center gap-2 shadow-xl"

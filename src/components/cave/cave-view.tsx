@@ -222,13 +222,13 @@ export function CaveView({ player, home, kit: firstKit }: { player: Player; home
   return (
     <div className="fixed inset-0 z-50 bg-paper text-ink">
       <h1 className="sr-only">{text.title}</h1>
-      <div ref={stageRef} className="absolute inset-0 touch-none overflow-hidden">
+      <div ref={stageRef} data-hand={riding || report.isReplaying ? undefined : "walk"} className="absolute inset-0 touch-none overflow-hidden">
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
         <canvas ref={labelsRef} className="absolute inset-0 w-full h-full pointer-events-none" />
         {failed && <p className="absolute inset-x-0 top-1/3 px-6 text-center text-base">{pl.game.noGraphics}</p>}
       </div>
       {riding && (
-        <div className="absolute inset-0 z-10" onPointerDown={() => hurry(true)} onPointerUp={() => hurry(false)} onPointerCancel={() => hurry(false)}>
+        <div data-menu className="absolute inset-0 z-10" onPointerDown={() => hurry(true)} onPointerUp={() => hurry(false)} onPointerCancel={() => hurry(false)}>
           <header className="absolute left-[calc(env(safe-area-inset-left)+0.75rem)] top-[max(0.75rem,env(safe-area-inset-top))] flex gap-2">
             <button
               type="button"
@@ -248,6 +248,7 @@ export function CaveView({ player, home, kit: firstKit }: { player: Player; home
           {!failed && (
             <button
               type="button"
+              data-first
               aria-label={text.faster}
               onKeyDown={(event) => event.key === "Enter" && hurry(true)}
               onKeyUp={() => hurry(false)}

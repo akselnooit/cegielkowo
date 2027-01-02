@@ -8,4 +8,5 @@ node_modules
 data
 tests
 deploy
+controller
 *.md

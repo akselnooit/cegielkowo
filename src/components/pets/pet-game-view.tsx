@@ -52,6 +52,7 @@ export function PetGameView({ player }: { player: Player }) {
         {report ? (
           <button
             type="button"
+            data-back
             aria-label={text.back}
             onClick={() => requests.leave()}
             className={`${pill} pointer-events-auto w-16 h-16`}
@@ -59,7 +60,7 @@ export function PetGameView({ player }: { player: Player }) {
             <PawPrint className="w-9 h-9 text-terracotta" />
           </button>
         ) : (
-          <Link href="/games" aria-label={pl.game.others} className={`${pill} pointer-events-auto w-12`}>
+          <Link href="/games" data-back aria-label={pl.game.others} className={`${pill} pointer-events-auto w-12`}>
             <X className="w-6 h-6" />
           </Link>
         )}

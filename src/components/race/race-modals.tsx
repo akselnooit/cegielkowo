@@ -60,6 +60,7 @@ export function ShowcasePoster({
 
       <button
         type="button"
+        data-back
         aria-label={text.close}
         onClick={onClose}
         className="absolute top-[max(1.25rem,env(safe-area-inset-top))] right-4 z-10 w-16 h-16 rounded-full bg-white text-slate-950 inline-flex items-center justify-center shadow-2xl border-4 border-amber-300 hover:scale-105 transition-transform"
@@ -147,6 +148,7 @@ export function FakeAdModal({
     >
       <button
         type="button"
+        data-back
         aria-label={text.close}
         onClick={onCancel}
         className="absolute top-[max(1rem,env(safe-area-inset-top))] right-4 w-12 h-12 rounded-full bg-black/40 border border-white/40 text-white inline-flex items-center justify-center"
@@ -184,6 +186,7 @@ export function FakeAdModal({
         {ready ? (
           <button
             type="button"
+            data-first
             aria-label={text.adClaim}
             onClick={onClaim}
             className="w-full h-20 rounded-3xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-black text-2xl inline-flex items-center justify-center gap-3 border-4 border-white shadow-2xl animate-pulse"
@@ -193,12 +196,17 @@ export function FakeAdModal({
             <Check className="w-8 h-8 stroke-[3]" />
           </button>
         ) : (
-          <div
+          // A button that does nothing yet: with only the cross to choose, the next press for nitro on a
+          // controller would close everything.
+          <button
+            type="button"
+            data-first
+            aria-disabled="true"
             aria-label={`${text.adWait}: ${left}`}
-            className="w-20 h-20 rounded-full bg-black/35 border-4 border-white/70 text-white font-black text-4xl tabular-nums inline-flex items-center justify-center"
+            className="w-20 h-20 rounded-full bg-black/35 border-4 border-white/70 text-white font-black text-4xl tabular-nums inline-flex items-center justify-center cursor-default"
           >
             {left}
-          </div>
+          </button>
         )}
       </div>
     </div>

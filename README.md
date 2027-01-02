@@ -63,6 +63,9 @@ village and trade with the villages of others.
   yet. The server makes and checks them, each can be answered once, and after three mistakes there is a break of ten
   minutes. The guest may play for 16 hours or for good. This keeps children from spoiling the villages of others; it
   does not keep out a grown-up who means harm.
+- **With a controller:** everything can be played from the sofa, with two sticks and three buttons. A hand on the screen
+  does what a finger does on a phone. [`controller/`](controller/README.md) tells how to build one; the keys of a
+  keyboard do the same (`src/lib/controller.ts`).
 
 The players cannot read yet, so everything is a picture or a number. The words that are there are Polish and
 live in [`src/i18n/pl.ts`](src/i18n/pl.ts); the code is English.

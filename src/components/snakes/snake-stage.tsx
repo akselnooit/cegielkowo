@@ -181,6 +181,10 @@ export function SnakeStage({
       const digit = /^Digit([1-5])$/.exec(event.code);
       if (digit) {
         powers.push(POWERS[Number(digit[1]) - 1]);
+      } else if (event.code === "Space" || event.code === "KeyB") {
+        // A controller has no button for every power, so it uses the next one there is.
+        const power = POWERS.find((id) => canUsePower(game, id));
+        if (power && !event.repeat) powers.push(power);
       } else if (event.code in DIRECTION_KEYS) {
         pressed.add(event.code);
         turn();

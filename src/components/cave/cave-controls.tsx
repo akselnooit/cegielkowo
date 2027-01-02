@@ -171,7 +171,7 @@ export function CaveControls({
   return (
     <div className="absolute inset-0 z-10 pointer-events-none">
       <header className="absolute left-[env(safe-area-inset-left)] right-[env(safe-area-inset-right)] top-0 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] short:pt-2 flex items-start gap-2">
-        <button type="button" aria-label={text.goUp} title={text.goUp} onClick={onUp} className={`${round} ${plain}`}>
+        <button type="button" data-pause aria-label={text.goUp} title={text.goUp} onClick={onUp} className={`${round} ${plain}`}>
           <ChevronsUp className="w-9 h-9" />
         </button>
         <button

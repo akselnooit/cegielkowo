@@ -118,6 +118,7 @@ export function SkyControls({
         </button>
         <button
           type="button"
+          data-back
           aria-label={atHome ? pl.world.map : pl.world.home}
           onClick={atHome ? onMap : onHome}
           className={`${round} ${atHome ? plain : "bg-terracotta text-paper"}`}
