@@ -64,6 +64,13 @@
       "when": 1798747211612,
       "tag": "0008_accounts_and_visits",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798912867389,
+      "tag": "0009_race_game",
+      "breakpoints": true
     }
   ]
 }

@@ -6,6 +6,17 @@
 import { MOST_BRICKS } from "@/lib/brickworks";
 import { FIRST_CAR_PROGRESS, buyCarUpgrade, finishRide, parseCarProgress, type CarProgress } from "@/lib/car-progress";
 import { CAR_UPGRADES, type CarUpgradeId } from "@/lib/car-upgrades";
+import {
+  FIRST_RACE_PROGRESS,
+  MOST_RACE_COINS,
+  buyRaceCar,
+  buyRaceUpgrade,
+  finishRace,
+  parseRaceProgress,
+  selectRaceCar,
+  type RaceProgress,
+} from "@/lib/race-progress";
+import { RACE_UPGRADES, isRaceCarId, type RaceCarId, type RaceUpgradeId } from "@/lib/race-upgrades";
 import type { WeaponId } from "@/lib/lane-game";
 import {
   FIRST_LANE_PROGRESS,
@@ -38,6 +49,7 @@ export interface GameState {
   cars: CarProgress;
   /** How the snake, the car and the soldiers look, and what else was bought. */
   closet: Closet;
+  race: RaceProgress;
 }
 
 export const FIRST_GAME_STATE: GameState = {
@@ -46,6 +58,7 @@ export const FIRST_GAME_STATE: GameState = {
   snakes: FIRST_SNAKE_PROGRESS,
   cars: FIRST_CAR_PROGRESS,
   closet: FIRST_CLOSET,
+  race: FIRST_RACE_PROGRESS,
 };
 
 export function parseGameState(value: unknown): GameState {
@@ -57,6 +70,7 @@ export function parseGameState(value: unknown): GameState {
     snakes: parseSnakeProgress(data.snakes),
     cars: parseCarProgress(data.cars),
     closet: parseCloset(data.closet),
+    race: parseRaceProgress(data.race),
   };
 }
 
@@ -69,6 +83,10 @@ export type GameMove =
   | { game: "snakes"; action: "buy"; upgrade: SnakeUpgradeId }
   | { game: "cars"; action: "finish"; metres: number; collected: number }
   | { game: "cars"; action: "buy"; upgrade: CarUpgradeId }
+  | { game: "race"; action: "finish"; place: number; collected: number }
+  | { game: "race"; action: "buyCar"; car: RaceCarId }
+  | { game: "race"; action: "selectCar"; car: RaceCarId }
+  | { game: "race"; action: "buyUpgrade"; upgrade: RaceUpgradeId }
   | { game: "pets"; action: "finish" }
   | { game: "brickworks"; action: "finish"; bricks: number }
   | { game: "closet"; action: "buy" | "wear"; skin: SkinId };
@@ -129,6 +147,17 @@ export function parseMove(value: unknown): GameMove | null {
       return { game, action, metres, collected };
     }
   }
+  if (game === "race") {
+    if (action === "buyCar" && isRaceCarId(data.car)) return { game, action, car: data.car };
+    if (action === "selectCar" && isRaceCarId(data.car)) return { game, action, car: data.car };
+    if (action === "buyUpgrade" && RACE_UPGRADES.includes(data.upgrade as RaceUpgradeId)) {
+      return { game, action, upgrade: data.upgrade as RaceUpgradeId };
+    }
+    const { place, collected } = data;
+    if (action === "finish" && isCount(place, 1, 8) && isCount(collected, 0, MOST_RACE_COINS)) {
+      return { game, action, place, collected };
+    }
+  }
   if (game === "pets" && action === "finish") return { game, action };
   if (game === "brickworks" && action === "finish" && isCount(data.bricks, 1, MOST_BRICKS)) {
     return { game, action, bricks: data.bricks };
@@ -164,6 +193,23 @@ export function applyMove(state: GameState, move: GameMove): { state: GameState;
     }
     const { progress: cars, pay } = finishRide(state.cars, move.metres, move.collected);
     return paid({ gold: 0, bricks: pay.bricks }, { cars });
+  }
+
+  if (move.game === "race") {
+    if (move.action === "buyCar") {
+      const race = buyRaceCar(state.race, move.car);
+      return race && { state: { ...state, race }, reward: EMPTY_WALLET };
+    }
+    if (move.action === "selectCar") {
+      const race = selectRaceCar(state.race, move.car);
+      return race && { state: { ...state, race }, reward: EMPTY_WALLET };
+    }
+    if (move.action === "buyUpgrade") {
+      const race = buyRaceUpgrade(state.race, move.upgrade);
+      return race && { state: { ...state, race }, reward: EMPTY_WALLET };
+    }
+    const done = finishRace(state.race, move.place, move.collected);
+    return done && paid({ gold: 0, bricks: done.pay.bricks }, { race: done.progress });
   }
 
   if (move.game === "snakes") {

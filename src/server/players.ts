@@ -16,6 +16,7 @@ const ownColumns = {
   snakes: players.snakes,
   cars: players.cars,
   closet: players.closet,
+  race: players.race,
 };
 
 type OwnRow = { [Key in keyof typeof ownColumns]: unknown };

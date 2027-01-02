@@ -6,6 +6,8 @@ const LAST_LOOK = 1.8;
 
 interface LoopParts<Event> {
   running: () => boolean;
+  /** Keeps passing real frame time even while paused or on a live menu showcase. */
+  animate?: () => boolean;
   /** One step of the rules, always `STEP` long. */
   step: () => Event[];
   over: () => boolean;
@@ -36,7 +38,8 @@ export function startGameLoop<Event>(parts: LoopParts<Event>): () => void {
         waiting -= STEP;
       }
     }
-    parts.draw(events, active || parts.over() ? dt : 0);
+    const drawDt = active || parts.over() || parts.animate?.() ? dt : 0;
+    parts.draw(events, drawDt);
     if (!active) return;
     parts.afterFrame(events);
     if (parts.over()) lastLook -= dt;

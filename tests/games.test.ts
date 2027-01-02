@@ -23,6 +23,11 @@ describe("the moves of a player", () => {
     expect(ride.state.wallet.gold).toBe(500);
     expect(ride.state.wallet.bricks).toBe(20 + ride.reward.bricks);
 
+    const racing = applyMove(rich, { game: "race", action: "finish", place: 1, collected: 25 })!;
+    expect(racing.state.race).toMatchObject({ races: 1, wins: 1 });
+    expect(racing.state.wallet.bricks).toBe(20 + ROUND_BRICKS);
+    expect(applyMove(rich, { game: "race", action: "finish", place: 7, collected: 0 })).toBeNull();
+
     expect(applyMove(rich, { game: "pets", action: "finish" })!.state.wallet.bricks).toBe(20 + ROUND_BRICKS);
     expect(applyMove(rich, { game: "brickworks", action: "finish", bricks: 7 })!.state.wallet.bricks).toBe(27);
   });
@@ -40,6 +45,16 @@ describe("the moves of a player", () => {
     expect(applyMove(driver, { game: "cars", action: "buy", upgrade: "car" })!.state.cars).toMatchObject({
       money: 0,
       upgrades: { car: 1 },
+    });
+
+    expect(applyMove(rich, { game: "race", action: "buyCar", car: "muscle" })).toBeNull();
+    expect(applyMove(rich, { game: "race", action: "selectCar", car: "muscle" })).toBeNull();
+    const racer = { ...rich, race: { ...rich.race, money: 200 } };
+    const withMuscle = applyMove(racer, { game: "race", action: "buyCar", car: "muscle" })!.state;
+    expect(withMuscle.race).toMatchObject({ money: 50, car: "muscle", ownedCars: ["coupe", "muscle"] });
+    expect(applyMove(withMuscle, { game: "race", action: "buyUpgrade", upgrade: "engine" })!.state.race).toMatchObject({
+      money: 10,
+      upgrades: { engine: 1 },
     });
   });
 
@@ -64,6 +79,10 @@ describe("moves from a request", () => {
       { game: "snakes", action: "buy", upgrade: "speed" },
       { game: "cars", action: "finish", metres: 300, collected: 12 },
       { game: "cars", action: "buy", upgrade: "money" },
+      { game: "race", action: "finish", place: 2, collected: 45 },
+      { game: "race", action: "buyCar", car: "formula" },
+      { game: "race", action: "selectCar", car: "coupe" },
+      { game: "race", action: "buyUpgrade", upgrade: "nitro" },
       { game: "pets", action: "finish" },
       { game: "brickworks", action: "finish", bricks: MOST_BRICKS },
       { game: "closet", action: "buy", skin: "snake-rainbow" },
@@ -87,6 +106,12 @@ describe("moves from a request", () => {
       { game: "creatures", action: "weapon", weapon: "sword" },
       { game: "snakes", action: "finish", level: 1, won: true, points: -5, seconds: 5 },
       { game: "cars", action: "finish", metres: 1e9, collected: 0 },
+      { game: "race", action: "finish", place: 9, collected: 0 },
+      { game: "race", action: "finish", place: 1, collected: 9999 },
+      { game: "race", action: "buyCar", car: "tank" },
+      { game: "race", action: "buyCar", car: "toString" },
+      { game: "race", action: "selectCar", car: "__proto__" },
+      { game: "race", action: "buyUpgrade", upgrade: "wings" },
       { game: "brickworks", action: "finish", bricks: MOST_BRICKS + 1 },
       { game: "brickworks", action: "finish", bricks: 0 },
       { game: "closet", action: "buy", skin: "toString" },

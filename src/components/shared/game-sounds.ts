@@ -106,6 +106,27 @@ const SOUNDS = {
   arrived: { tones: [...TUNE([1047, 784], 0.28, 0.11), { from: 80, to: 38, length: 0.5, volume: 0.22, type: "triangle" }], gap: 0 },
   record: { tones: TUNE([784, 988, 1175, 1568], 0.08, 0.11), gap: 0 },
   finished: { tones: TUNE([523, 659, 784, 1047], 0.12, 0.11), gap: 0 },
+  countdown: { tones: [{ from: 440, to: 420, length: 0.12, volume: 0.09, type: "triangle" }], gap: 0.1 },
+  go: { tones: TUNE([587, 880, 1175], 0.07, 0.12), gap: 0 },
+  coin: { tones: TUNE([880, 1319], 0.04, 0.08), gap: 0.04 },
+  boost: { tones: [{ from: 320, to: 1120, length: 0.28, volume: 0.1, type: "sawtooth" }], gap: 0.08 },
+  jump: { tones: [{ from: 240, to: 820, length: 0.22, volume: 0.09, type: "triangle" }], gap: 0.08 },
+  nitroPick: { tones: TUNE([659, 988, 1319], 0.05, 0.09), gap: 0.05 },
+  nitroStart: {
+    tones: [
+      { from: 180, to: 920, length: 0.42, volume: 0.11, type: "sawtooth" },
+      { from: 420, to: 1240, length: 0.35, volume: 0.06, type: "triangle", delay: 0.04 },
+    ],
+    gap: 0.12,
+  },
+  adRefill: { tones: TUNE([523, 659, 784, 1047, 1319], 0.06, 0.11), gap: 0 },
+  mystery: { tones: TUNE([587, 740, 880, 1175], 0.05, 0.1), gap: 0.08 },
+  overtake: { tones: TUNE([698, 1047], 0.05, 0.08), gap: 0.12 },
+  bump: { tones: [{ from: 170, to: 75, length: 0.16, volume: 0.11, type: "triangle" }], gap: 0.15 },
+  oilSpin: { tones: [{ from: 540, to: 220, length: 0.32, volume: 0.08, type: "sine" }], gap: 0.2 },
+  shieldSmash: { tones: TUNE([320, 640, 960], 0.04, 0.1), gap: 0.1 },
+  trophy: { tones: TUNE([523, 659, 784, 1047, 784, 1047, 1319], 0.09, 0.12), gap: 0 },
+  rev: { tones: [{ from: 120, to: 340, length: 0.22, volume: 0.09, type: "sawtooth" }], gap: 0.15 },
 } satisfies Record<string, { tones: Tone[]; gap: number }>;
 
 type SoundId = keyof typeof SOUNDS;
