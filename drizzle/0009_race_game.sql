@@ -1,0 +1,1 @@
+ALTER TABLE "players" ADD COLUMN "race" jsonb DEFAULT '{}'::jsonb NOT NULL;

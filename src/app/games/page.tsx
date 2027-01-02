@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CarFront, House, PawPrint, Users, Worm } from "lucide-react";
+import { CarFront, Flag, House, PawPrint, Users, Worm } from "lucide-react";
 import { pl } from "@/i18n/pl";
 import { requireVillager } from "@/server/auth/session";
 
@@ -7,6 +7,12 @@ export const dynamic = "force-dynamic";
 
 const DOORS = [
   { href: "/", icon: House, title: pl.game.village.title, look: "col-span-2 bg-brass" },
+  {
+    href: "/games/race",
+    icon: Flag,
+    title: pl.game.race.title,
+    look: "col-span-2 bg-gradient-to-br from-[#0F172A] via-[#312E81] to-[#F59E0B] border border-amber-300/40",
+  },
   { href: "/games/pets", icon: PawPrint, title: pl.game.pets.title, look: "bg-ink" },
   { href: "/games/snakes", icon: Worm, title: pl.game.snakes.title, look: "bg-sage" },
   { href: "/games/creatures", icon: Users, title: pl.game.creatures.title, look: "bg-terracotta" },

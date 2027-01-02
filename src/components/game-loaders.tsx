@@ -19,6 +19,11 @@ export const CarGameLoader = dynamic(
   { ssr: false }
 );
 
+export const RaceGameLoader = dynamic(
+  () => import("@/components/race/race-game-view").then((module) => module.RaceGameView),
+  { ssr: false }
+);
+
 export const PetGameLoader = dynamic(
   () => import("@/components/pets/pet-game-view").then((module) => module.PetGameView),
   { ssr: false }
