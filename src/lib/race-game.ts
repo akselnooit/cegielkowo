@@ -23,7 +23,9 @@ export const COUNTDOWN_SECONDS = 2.4;
 export const MAX_AD_REFILLS = 3;
 
 const MAX_STEER_X = TRACK_HALF - 0.9;
-const BASE_SPEED = 30;
+const CURB_X = TRACK_HALF - 1.35;
+const TIRE_BOUND_X = TRACK_HALF - 1.1;
+const BASE_SPEED = 33;
 const GRAVITY = 26;
 const JUMP_VY = 13.5;
 const COMBO_WINDOW = 2.6;
@@ -51,6 +53,8 @@ export interface Obstacle {
   id: number;
   kind: ObstacleKind;
   x: number;
+  /** Sideways rolling speed in m/s; non-zero for rolling giant tires. */
+  vx: number;
   z: number;
   hit: boolean;
   smashed: boolean;
@@ -78,8 +82,12 @@ export interface Racer {
   magnetFor: number;
   starFor: number;
   stunFor: number;
+  /** Fraction of speed removed while stunned (0..1), scaled by car armor. */
+  stunStrength: number;
   laneGoal: number;
   laneTimer: number;
+  /** Seconds until a Boss rival can fire its next turbo surge. */
+  bossBurstCd: number;
 }
 
 export type RaceEvent =
@@ -95,6 +103,7 @@ export type RaceEvent =
   | { type: "overtake"; x: number; z: number; coins: number }
   | { type: "bump"; x: number; z: number }
   | { type: "oilSpin"; x: number; z: number }
+  | { type: "rumbled"; x: number; z: number }
   | { type: "shieldSmash"; x: number; z: number }
   | { type: "finished"; place: number };
 
@@ -125,6 +134,8 @@ export interface RaceState {
   passedRivals: number[];
   /** Rivals that have actually been ahead of the player so side-by-side starts never pay free overtakes. */
   rivalsAhead: number[];
+  /** Cooldown throttling road-edge rumble sparks and sound. */
+  rumbleCd: number;
   nextId: number;
   random: () => number;
 }
@@ -171,14 +182,16 @@ export function createRace({ setup, car, upgrades = NO_RACE_UPGRADES, seed }: Ra
       finished: false,
       finishTime: 0,
       boostFor: 0,
-      nitro: isPlayer ? 60 : 0,
+      nitro: isPlayer ? 35 : 0,
       nitroOn: false,
       shieldFor: 0,
       magnetFor: 0,
       starFor: 0,
       stunFor: 0,
+      stunStrength: 0,
       laneGoal: startX,
       laneTimer: 0.6 + random() * 1.4,
+      bossBurstCd: 3.5 + random() * 2.5,
     });
   }
 
@@ -201,6 +214,7 @@ export function createRace({ setup, car, upgrades = NO_RACE_UPGRADES, seed }: Ra
     turn: 0,
     passedRivals: [],
     rivalsAhead: [],
+    rumbleCd: 0,
     nextId: 1,
     random,
   };
@@ -213,9 +227,16 @@ function pick<T>(random: () => number, list: readonly T[]): T {
   return list[Math.floor(random() * list.length)];
 }
 
+function addObstacle(race: RaceState, kind: ObstacleKind, x: number, z: number): void {
+  const vx = kind === "tire" ? (race.random() < 0.5 ? -1 : 1) * (2.6 + race.random() * 1.4) : 0;
+  race.obstacles.push({ id: race.nextId++, kind, x, vx, z, hit: false, smashed: false });
+}
+
 function layTrack(race: RaceState): void {
   const { random, setup } = race;
   const endZ = setup.length - 40;
+  // Slightly denser obstacles in higher cups and Finals while keeping at least two lanes passable.
+  const doubleChance = Math.min(0.8, 0.55 + (setup.cup - 1) * 0.08 + (setup.isFinal ? 0.1 : 0));
   let z = 45;
 
   while (z < endZ) {
@@ -224,7 +245,7 @@ function layTrack(race: RaceState): void {
     const roll = random();
 
     if (roll < 0.34) {
-      // Sweeping coin arc encouraging gentle one-thumb steering across lanes.
+      // Sweeping coin arc encouraging active one-thumb steering across lanes.
       const targetIdx = (laneIdx + (random() < 0.5 ? 1 : 3)) % LANE_CENTERS.length;
       const targetX = LANE_CENTERS[targetIdx];
       const count = 4 + (random() < 0.45 ? 1 : 0);
@@ -235,85 +256,60 @@ function layTrack(race: RaceState): void {
           kind: "coin",
           x: laneX + (targetX - laneX) * t,
           y: 0.85,
-          z: z + i * 3.6,
+          z: z + i * 3.4,
           taken: false,
         });
       }
-      // Always leave at least two clear lanes when placing an obstacle beside the coins.
-      if (random() < 0.72) {
-        const blockIdx = (laneIdx + 2) % LANE_CENTERS.length;
-        race.obstacles.push({
-          id: race.nextId++,
-          kind: pick(random, OBSTACLE_KINDS),
-          x: LANE_CENTERS[blockIdx],
-          z: z + 7,
-          hit: false,
-          smashed: false,
-        });
+      const blockCount = random() < doubleChance ? 2 : 1;
+      for (let b = 0; b < blockCount; b++) {
+        const blockIdx = (laneIdx + 2 + b * 1) % LANE_CENTERS.length;
+        addObstacle(race, pick(random, OBSTACLE_KINDS), LANE_CENTERS[blockIdx], z + 6 + b * 5);
       }
     } else if (roll < 0.56) {
-      // Jump ramp with an air star overhead and an optional obstacle underneath the jump arc.
+      // Jump ramp with an air star overhead and an obstacle underneath the jump arc.
       race.items.push({ id: race.nextId++, kind: "ramp", x: laneX, y: 0, z, taken: false });
       race.items.push({ id: race.nextId++, kind: "airStar", x: laneX, y: 2.8, z: z + 18, taken: false });
-      if (random() < 0.8) {
-        race.obstacles.push({
-          id: race.nextId++,
-          kind: pick(random, ["barrier", "cones", "tire"] as const),
-          x: laneX,
-          z: z + 12,
-          hit: false,
-          smashed: false,
-        });
+      if (random() < 0.88) {
+        addObstacle(race, pick(random, ["barrier", "cones", "tire"] as const), laneX, z + 12);
+      }
+      if (random() < doubleChance) {
+        const sideIdx = (laneIdx + 1) % LANE_CENTERS.length;
+        addObstacle(race, pick(random, OBSTACLE_KINDS), LANE_CENTERS[sideIdx], z + 8);
       }
       const coinLane = LANE_CENTERS[(laneIdx + 2) % LANE_CENTERS.length];
       for (let i = 0; i < 3; i++) {
         race.items.push({ id: race.nextId++, kind: "coin", x: coinLane, y: 0.85, z: z + i * 4, taken: false });
       }
     } else if (roll < 0.74) {
-      // Turbo pad plus an offset obstacle on a single other lane.
+      // Turbo pad with staggered obstacles flanking other lanes.
       race.items.push({ id: race.nextId++, kind: "boost", x: laneX, y: 0.05, z, taken: false });
       race.items.push({ id: race.nextId++, kind: "coin", x: laneX, y: 0.85, z: z + 10, taken: false });
-      const blockCount = random() < 0.35 ? 2 : 1;
+      const blockCount = random() < doubleChance ? 2 : 1;
       for (let b = 0; b < blockCount; b++) {
         const blockIdx = (laneIdx + 1 + b * 2) % LANE_CENTERS.length;
-        race.obstacles.push({
-          id: race.nextId++,
-          kind: pick(random, OBSTACLE_KINDS),
-          x: LANE_CENTERS[blockIdx],
-          z: z + 14 + b * 4,
-          hit: false,
-          smashed: false,
-        });
+        addObstacle(race, pick(random, OBSTACLE_KINDS), LANE_CENTERS[blockIdx], z + 12 + b * 4);
       }
     } else if (roll < 0.87) {
-      // Nitro canister accompanied by a side coin and an oil slick or cone cluster.
+      // Nitro canister accompanied by a side coin and 1-2 obstacles.
       race.items.push({ id: race.nextId++, kind: "nitro", x: laneX, y: 0.9, z, taken: false });
       const sideIdx = (laneIdx + 1) % LANE_CENTERS.length;
       race.items.push({ id: race.nextId++, kind: "coin", x: LANE_CENTERS[sideIdx], y: 0.85, z: z + 5, taken: false });
-      const blockIdx = (laneIdx + 2) % LANE_CENTERS.length;
-      race.obstacles.push({
-        id: race.nextId++,
-        kind: pick(random, OBSTACLE_KINDS),
-        x: LANE_CENTERS[blockIdx],
-        z: z + 9,
-        hit: false,
-        smashed: false,
-      });
+      const blockCount = random() < doubleChance ? 2 : 1;
+      for (let b = 0; b < blockCount; b++) {
+        const blockIdx = (laneIdx + 2 + b * 1) % LANE_CENTERS.length;
+        addObstacle(race, pick(random, OBSTACLE_KINDS), LANE_CENTERS[blockIdx], z + 8 + b * 5);
+      }
     } else {
-      // Rainbow mystery box with a small obstacle elsewhere.
+      // Rainbow mystery box guarded by offset hazards.
       race.items.push({ id: race.nextId++, kind: "mystery", x: laneX, y: 1.0, z, taken: false });
-      const blockIdx = (laneIdx + 2) % LANE_CENTERS.length;
-      race.obstacles.push({
-        id: race.nextId++,
-        kind: pick(random, OBSTACLE_KINDS),
-        x: LANE_CENTERS[blockIdx],
-        z: z + 6,
-        hit: false,
-        smashed: false,
-      });
+      const blockCount = random() < doubleChance ? 2 : 1;
+      for (let b = 0; b < blockCount; b++) {
+        const blockIdx = (laneIdx + 1 + b * 2) % LANE_CENTERS.length;
+        addObstacle(race, pick(random, OBSTACLE_KINDS), LANE_CENTERS[blockIdx], z + 6 + b * 5);
+      }
     }
 
-    z += 26 + random() * 12;
+    z += 20 + random() * 10;
   }
 }
 
@@ -417,8 +413,18 @@ function updatePlayer(race: RaceState, player: Racer, dt: number, events: RaceEv
   else if (player.boostFor > 0) targetSpeed *= PAD_BOOST_FACTOR;
 
   if (player.stunFor > 0 && player.starFor <= 0) {
-    const penalty = 0.28 * (1 - spec.armor);
+    const penalty = (player.stunStrength || 0.4) * (1 - spec.armor);
     targetSpeed *= 1 - penalty;
+  }
+
+  // Hugging the extreme road edge rumbles and gently slows grounded cars.
+  const onCurb = Math.abs(player.x) > CURB_X && player.y === 0;
+  if (onCurb) {
+    targetSpeed *= 0.9;
+    if (race.rumbleCd <= 0) {
+      race.rumbleCd = 0.14;
+      events.push({ type: "rumbled", x: player.x, z: player.z });
+    }
   }
 
   player.speed += (targetSpeed - player.speed) * Math.min(1, dt * 5.2);
@@ -516,12 +522,21 @@ function updatePlayer(race: RaceState, player: Racer, dt: number, events: RaceEv
     obs.hit = true;
     if (obs.kind === "oil") {
       player.spin = Math.PI * 2;
-      player.stunFor = 0.75;
+      player.stunFor = 0.95;
+      player.stunStrength = 0.38;
+      player.slide = (race.random() < 0.5 ? -1 : 1) * 6.5;
       events.push({ type: "oilSpin", x: obs.x, z: obs.z });
-    } else {
+    } else if (obs.kind === "cones") {
       player.stunFor = 0.65;
+      player.stunStrength = 0.26;
       const bounceDir = player.x >= obs.x ? 1 : -1;
-      player.slide = bounceDir * 5.2;
+      player.slide = bounceDir * 4.5;
+      events.push({ type: "bump", x: obs.x, z: obs.z });
+    } else {
+      player.stunFor = 0.95;
+      player.stunStrength = 0.42;
+      const bounceDir = player.x >= obs.x ? 1 : -1;
+      player.slide = bounceDir * 5.8;
       events.push({ type: "bump", x: obs.x, z: obs.z });
     }
   }
@@ -548,17 +563,32 @@ function updateRival(race: RaceState, rival: Racer, player: Racer, dt: number): 
 
   const spec = carSpec(rival.carId);
   const gap = player.z - rival.z;
-  // Gentle rubber-banding keeps the pack lively while still rewarding upgrades and nitro.
+  // Competitive Cup-scaling pace with balanced rubber-banding so dodging and nitro matter.
   const basePace = rival.isBoss
-    ? BASE_SPEED * (1.03 + Math.min(0.08, race.setup.cup * 0.015))
-    : BASE_SPEED * (0.93 + spec.speed * 0.04 + (rival.id % 3) * 0.025);
-  const rubber = Math.max(-4.5, Math.min(4.8, gap * 0.075));
+    ? BASE_SPEED * (1.07 + Math.min(0.1, race.setup.cup * 0.02))
+    : BASE_SPEED * (0.98 + spec.speed * 0.04 + (rival.id % 3) * 0.03 + Math.min(0.08, (race.setup.cup - 1) * 0.025));
+  const rubber = Math.max(-3.6, Math.min(5.8, gap * 0.085));
   let targetSpeed = basePace + rubber;
+  if (rival.isBoss) {
+    rival.bossBurstCd -= dt;
+    if (rival.bossBurstCd <= 0) {
+      rival.boostFor = 1.4;
+      rival.bossBurstCd = 4.2 + race.random() * 2.2;
+    }
+  }
   if (rival.boostFor > 0) targetSpeed *= 1.18;
-  if (rival.stunFor > 0) targetSpeed *= 0.85;
+  if (rival.stunFor > 0) targetSpeed *= 0.82;
 
   rival.speed += (targetSpeed - rival.speed) * Math.min(1, dt * 4);
   rival.z += rival.speed * dt;
+
+  // Rivals occasionally clip an obstacle they could not dodge, keeping the pack dynamic.
+  for (const obs of race.obstacles) {
+    if (!obs.smashed && rival.stunFor <= 0 && Math.abs(obs.z - rival.z) < 1.6 && Math.abs(obs.x - rival.x) < 1.35) {
+      rival.stunFor = 0.45;
+      break;
+    }
+  }
 
   for (const item of race.items) {
     if (!item.taken && item.kind === "boost" && Math.abs(item.z - rival.z) < 2 && Math.abs(item.x - rival.x) < 1.5) {
@@ -587,9 +617,23 @@ export function stepRace(race: RaceState, dt: number): RaceEvent[] {
   }
 
   race.elapsed += dt;
+  if (race.rumbleCd > 0) race.rumbleCd = Math.max(0, race.rumbleCd - dt);
   if (race.comboFor > 0) {
     race.comboFor = Math.max(0, race.comboFor - dt);
     if (race.comboFor <= 0) race.combo = 0;
+  }
+
+  // Rolling giant tires sweep sideways across the track and bounce off the road edges.
+  for (const obs of race.obstacles) {
+    if (obs.smashed || obs.vx === 0) continue;
+    obs.x += obs.vx * dt;
+    if (obs.x > TIRE_BOUND_X) {
+      obs.x = TIRE_BOUND_X;
+      obs.vx = -Math.abs(obs.vx);
+    } else if (obs.x < -TIRE_BOUND_X) {
+      obs.x = -TIRE_BOUND_X;
+      obs.vx = Math.abs(obs.vx);
+    }
   }
 
   const player = playerRacer(race);

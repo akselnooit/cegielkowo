@@ -4,16 +4,13 @@ import Link from "next/link";
 import {
   ArrowLeftRight,
   BrickWall,
-  CarFront,
   CloudOff,
   Coins,
   Footprints,
+  Gamepad2,
   House,
   Map as MapIcon,
-  PawPrint,
   Pencil,
-  Users,
-  Worm,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -25,12 +22,6 @@ import type { Wallet } from "@/lib/wallet";
 const plain = "bg-paper-elevated/95";
 const pill = `${plain} border border-line shadow-card inline-flex items-center justify-center`;
 const round = "w-14 h-14 rounded-full border border-line shadow-card inline-flex items-center justify-center";
-const GAMES = [
-  { href: "/games/pets", icon: PawPrint, title: pl.game.pets.title },
-  { href: "/games/snakes", icon: Worm, title: pl.game.snakes.title },
-  { href: "/games/creatures", icon: Users, title: pl.game.creatures.title },
-  { href: "/games/cars", icon: CarFront, title: pl.game.cars.title },
-];
 
 /** The buttons for somebody who looks at the world from above. */
 export function SkyControls({
@@ -141,17 +132,15 @@ export function SkyControls({
         </button>
       </div>
 
-      <nav className="absolute inset-x-0 bottom-0 z-10 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center gap-3 pointer-events-none">
-        {GAMES.map(({ href, icon: Picture, title }) => (
-          <Link
-            key={href}
-            href={href}
-            aria-label={title}
-            className="pointer-events-auto flex-1 max-w-36 short:max-w-28 h-16 rounded-2xl bg-sage text-paper inline-flex items-center justify-center hover:opacity-90 transition-opacity"
-          >
-            <Picture className="w-10 h-10" />
-          </Link>
-        ))}
+      <nav className="absolute inset-x-0 bottom-0 z-10 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] flex justify-center pointer-events-none">
+        <Link
+          href="/games"
+          aria-label={pl.game.title}
+          className="pointer-events-auto w-full max-w-60 short:max-w-48 h-16 rounded-2xl bg-sage text-paper shadow-card inline-flex items-center justify-center gap-3 text-xl font-semibold hover:opacity-90 transition-opacity"
+        >
+          <Gamepad2 className="w-9 h-9" />
+          <span>{pl.game.title}</span>
+        </Link>
       </nav>
     </>
   );

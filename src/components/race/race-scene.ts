@@ -370,14 +370,19 @@ export class RaceScene {
       }
       return group;
     }
-    // Giant tire stack.
-    const tireGeo = this.keepRace(new THREE.TorusGeometry(0.68, 0.28, 10, 18));
-    tireGeo.rotateX(Math.PI / 2);
-    const t1 = new THREE.Mesh(tireGeo, this.tireMat);
-    t1.position.y = 0.28;
-    const t2 = new THREE.Mesh(tireGeo, this.tireMat);
-    t2.position.y = 0.78;
-    group.add(t1, t2);
+    // Upright rolling giant racing tire with metallic rim.
+    const tireGeo = this.keepRace(new THREE.TorusGeometry(0.72, 0.28, 10, 20));
+    const tire = new THREE.Mesh(tireGeo, this.tireMat);
+    tire.castShadow = true;
+    const hub = new THREE.Mesh(
+      this.keepRace(new THREE.CylinderGeometry(0.46, 0.46, 0.3, 14).rotateX(Math.PI / 2)),
+      this.keepRace(new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.7, roughness: 0.25 }))
+    );
+    const spoke = new THREE.Mesh(
+      this.keepRace(new THREE.BoxGeometry(0.82, 0.14, 0.34)),
+      this.keepRace(new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 }))
+    );
+    group.add(tire, hub, spoke);
     return group;
   }
 
@@ -403,7 +408,8 @@ export class RaceScene {
 
     for (const obs of race.obstacles) {
       const mesh = this.makeObstacleMesh(obs);
-      mesh.position.set(obs.x, 0, obs.z);
+      // Upright rolling tires pivot around their axle at y = 0.96.
+      mesh.position.set(obs.x, obs.kind === "tire" ? 0.96 : 0, obs.z);
       this.obstacleMeshes.set(obs.id, mesh);
       this.raceWorld.add(mesh);
     }
@@ -526,6 +532,8 @@ export class RaceScene {
       } else if (ev.type === "bump" || ev.type === "oilSpin") {
         this.sparks.burst(ev.x, 0.6, ev.z, WHITE_SPARK, 12, 4.0);
         this.shake = 0.42;
+      } else if (ev.type === "rumbled") {
+        this.sparks.burst(ev.x + Math.sign(ev.x) * 0.7, 0.2, ev.z, ORANGE_SPARK, 2, 2.2);
       } else if (ev.type === "finished") {
         for (let i = 0; i < CONFETTI.length; i++) {
           this.sparks.burst(player.x + (i - 2.5) * 1.4, 3.2, player.z + 2, CONFETTI[i], 24, 5.2);
@@ -614,7 +622,7 @@ export class RaceScene {
       model.update(
         dt,
         racer.speed,
-        racer.nitroOn,
+        racer.nitroOn || racer.boostFor > 0,
         racer.shieldFor > 0,
         racer.starFor > 0,
         racer.slide / 10
@@ -645,6 +653,9 @@ export class RaceScene {
       const mesh = this.obstacleMeshes.get(obs.id);
       if (!mesh) continue;
       mesh.visible = !obs.smashed && Math.abs(obs.z - player.z) < 165 && obs.z > player.z - 20;
+      if (!mesh.visible || obs.vx === 0) continue;
+      mesh.position.x = obs.x;
+      mesh.rotation.z -= obs.vx * dt * 1.4;
     }
 
     // Scroll ground & asphalt smoothly underneath the racing pack.

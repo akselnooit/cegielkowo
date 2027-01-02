@@ -129,7 +129,7 @@ describe("race simulation", () => {
     // Advance past countdown.
     for (let t = 0; t <= COUNTDOWN_SECONDS + 0.1; t += DT) stepRace(race, DT);
     const p = playerRacer(race);
-    race.obstacles = [{ id: 9001, kind: "barrier", x: 0, z: p.z + 10, hit: false, smashed: false }];
+    race.obstacles = [{ id: 9001, kind: "barrier", x: 0, vx: 0, z: p.z + 10, hit: false, smashed: false }];
     race.items = [
       { id: 9010, kind: "coin", x: 0, y: 0.85, z: p.z + 2, taken: false },
       { id: 9011, kind: "coin", x: 0, y: 0.85, z: p.z + 4, taken: false },
@@ -160,7 +160,7 @@ describe("race simulation", () => {
     sp.x = 0;
     sp.shieldFor = 5;
     shielded.items = [];
-    shielded.obstacles = [{ id: 1, kind: "barrier", x: 0, z: sp.z + 2, hit: false, smashed: false }];
+    shielded.obstacles = [{ id: 1, kind: "barrier", x: 0, vx: 0, z: sp.z + 2, hit: false, smashed: false }];
     const ev: RaceEvent[] = [];
     for (let i = 0; i < 15; i++) ev.push(...stepRace(shielded, DT));
     expect(ev.some((e) => e.type === "shieldSmash")).toBe(true);
@@ -233,8 +233,8 @@ describe("race simulation", () => {
     op.x = 0;
     obsRace.items = [];
     obsRace.obstacles = [
-      { id: 1, kind: "oil", x: 0, z: op.z + 2, hit: false, smashed: false },
-      { id: 2, kind: "barrier", x: 0, z: op.z + 10, hit: false, smashed: false },
+      { id: 1, kind: "oil", x: 0, vx: 0, z: op.z + 2, hit: false, smashed: false },
+      { id: 2, kind: "barrier", x: 0, vx: 0, z: op.z + 10, hit: false, smashed: false },
     ];
     const events: RaceEvent[] = [];
     for (let i = 0; i < 45; i++) {
@@ -260,6 +260,79 @@ describe("race simulation", () => {
     const coinEv = ev.find((e) => e.type === "coin");
     expect(coinEv && coinEv.type === "coin" ? coinEv.value : -1).toBe(0);
     expect(capped.collected).toBe(MOST_RACE_COINS);
+  });
+
+  it("rolls giant tires sideways within road edges, slows on curbs, and keeps tracks denser yet passable", () => {
+    const race = createRace({ setup: raceSetupFor(0), car: "coupe", seed: 19 });
+    for (let t = 0; t <= COUNTDOWN_SECONDS + 0.1; t += DT) stepRace(race, DT);
+    // Denser obstacle generation should place plenty of hazards without stacking 4 across the same spot.
+    expect(race.obstacles.length).toBeGreaterThanOrEqual(45);
+    for (const obs of race.obstacles) {
+      const sameSpot = race.obstacles.filter(
+        (other) => Math.abs(other.z - obs.z) < 3 && Math.abs(other.x - obs.x) < 1.2
+      );
+      expect(sameSpot.length).toBe(1);
+    }
+
+    race.items = [];
+    race.obstacles = [{ id: 77, kind: "tire", x: 0, vx: 3.5, z: playerRacer(race).z + 40, hit: false, smashed: false }];
+    const startX = race.obstacles[0].x;
+    for (let i = 0; i < 120; i++) stepRace(race, DT);
+    expect(race.obstacles[0].x).not.toBe(startX);
+    expect(Math.abs(race.obstacles[0].x)).toBeLessThanOrEqual(TRACK_HALF);
+
+    // Hugging the extreme road edge triggers curb rumble and runs slower than staying in a clean lane.
+    const measure = (goalX: number) => {
+      const r = createRace({ setup: raceSetupFor(0), car: "coupe", seed: 23 });
+      for (let t = 0; t <= COUNTDOWN_SECONDS + 0.1; t += DT) stepRace(r, DT);
+      r.items = [];
+      r.obstacles = [];
+      const evs: RaceEvent[] = [];
+      for (let i = 0; i < 90; i++) {
+        r.goal = goalX;
+        evs.push(...stepRace(r, DT));
+      }
+      return { z: playerRacer(r).z, rumbled: evs.some((e) => e.type === "rumbled") };
+    };
+    const center = measure(0);
+    const curb = measure(TRACK_HALF);
+    expect(curb.rumbled).toBe(true);
+    expect(center.rumbled).toBe(false);
+    expect(curb.z).toBeLessThan(center.z);
+  });
+
+  it("rewards active dodging and nitro over idling without steering", () => {
+    const seeds = [11, 22, 33, 44, 55, 66];
+    let idlePlaceSum = 0;
+    let activePlaceSum = 0;
+    for (const seed of seeds) {
+      const idle = runRace(raceSetupFor(0), "coupe", NO_RACE_UPGRADES, seed).race;
+      idlePlaceSum += idle.finishPlace;
+
+      const active = createRace({ setup: raceSetupFor(0), car: "coupe", seed });
+      for (let i = 0; active.status !== "finished" && i < 120 / DT; i++) {
+        const p = playerRacer(active);
+        const hazard = active.obstacles.find(
+          (obs) => !obs.smashed && obs.z > p.z && obs.z - p.z < 26 && Math.abs(obs.x - p.x) < 1.9
+        );
+        if (hazard) {
+          active.goal = hazard.x >= 0 ? -1.2 : 1.2;
+        } else {
+          const bonus = active.items.find(
+            (it) => !it.taken && it.z > p.z && it.z - p.z < 26 && (it.kind === "boost" || it.kind === "nitro" || it.kind === "ramp")
+          );
+          if (bonus) active.goal = bonus.x;
+          else active.goal = 0;
+        }
+        if (active.status === "racing" && p.nitro >= 30 && !p.nitroOn) activateNitro(active);
+        stepRace(active, DT);
+      }
+      activePlaceSum += active.finishPlace;
+    }
+    const idleAvg = idlePlaceSum / seeds.length;
+    const activeAvg = activePlaceSum / seeds.length;
+    expect(idleAvg).toBeGreaterThan(2.5);
+    expect(activeAvg).toBeLessThan(idleAvg);
   });
 });
 
