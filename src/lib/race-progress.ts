@@ -95,7 +95,7 @@ export function raceSetupFor(races: number): RaceSetup {
   const isFinal = stage === 2;
   const racers = stage === 0 ? 6 : stage === 1 ? (cup % 2 === 1 ? 7 : 8) : 2;
   const track = RACE_TRACKS[safeRaces % RACE_TRACKS.length];
-  const length = isFinal ? 1300 : 1150;
+  const length = isFinal ? 1450 : 1250;
   return { cup, stage, isFinal, racers, track, length };
 }
 
