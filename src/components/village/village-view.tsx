@@ -555,7 +555,7 @@ export function VillageView({ player, home: firstHome }: { player: Player; home:
 
   return (
     <div className="fixed inset-0 z-50 bg-paper text-ink">
-      <div ref={stageRef} className="absolute inset-0 touch-none overflow-hidden">
+      <div ref={stageRef} data-hand={walking || isAway ? undefined : "map"} className="absolute inset-0 touch-none overflow-hidden">
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
         <canvas ref={labelsRef} className="absolute inset-0 w-full h-full pointer-events-none" />
         {failed && (

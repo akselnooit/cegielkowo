@@ -91,6 +91,7 @@ export function PlayButton({
   return (
     <button
       type="button"
+      data-first
       aria-label={level ? `${label} ${level}` : label}
       onClick={onClick}
       className="w-full h-20 rounded-2xl bg-sage text-paper inline-flex items-center justify-center gap-4 hover:opacity-90 transition-opacity"
@@ -122,7 +123,7 @@ export function SideDoors({ bricks }: { bricks: number }) {
           {bricks}
         </span>
       </Link>
-      <Link href="/games" aria-label={pl.game.others} className={sideButton}>
+      <Link href="/games" data-back aria-label={pl.game.others} className={sideButton}>
         <LayoutGrid className="w-8 h-8 text-ink-muted" />
       </Link>
     </div>

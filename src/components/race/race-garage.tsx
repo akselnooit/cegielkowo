@@ -93,7 +93,11 @@ export function RaceGarage({
   const canBuy = !owned && progress.money >= spec.price;
 
   return (
-    <div className="absolute inset-0 z-40 flex flex-col justify-between pointer-events-none">
+    <div
+      role="dialog"
+      aria-label={text.garage}
+      className="absolute inset-0 z-40 flex flex-col justify-between pointer-events-none"
+    >
       {/* Top bar: coins + huge X close */}
       <div className="px-3 pt-[max(0.75rem,env(safe-area-inset-top))] flex items-center justify-between pointer-events-auto">
         <div
@@ -105,6 +109,7 @@ export function RaceGarage({
         </div>
         <button
           type="button"
+          data-back
           aria-label={text.close}
           onClick={onClose}
           className="w-12 h-12 rounded-full bg-slate-950/85 border border-white/25 text-white inline-flex items-center justify-center shadow-lg hover:bg-slate-800 transition-colors"
@@ -114,11 +119,7 @@ export function RaceGarage({
       </div>
 
       {/* Bottom sleek dock keeping the upper viewport unobstructed for the 3D car */}
-      <section
-        role="dialog"
-        aria-label={text.garage}
-        className="pointer-events-auto w-full max-w-lg mx-auto rounded-t-3xl bg-slate-950/90 border-t border-white/15 px-3 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] text-white backdrop-blur-md space-y-2.5 shadow-2xl"
-      >
+      <section className="pointer-events-auto w-full max-w-lg mx-auto rounded-t-3xl bg-slate-950/90 border-t border-white/15 px-3 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] text-white backdrop-blur-md space-y-2.5 shadow-2xl">
         {/* Selected car title, stat bars & buy/select action */}
         <div className="flex items-center gap-3">
           <div className="flex-1 min-w-0 space-y-1">

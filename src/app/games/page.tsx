@@ -21,6 +21,7 @@ export default async function GamesPage() {
       <div className="w-full max-w-2xl grid grid-cols-2 gap-3">
         <Link
           href="/"
+          data-back
           className="col-span-2 h-16 sm:h-20 rounded-2xl shadow-card bg-brass text-paper flex items-center justify-center gap-3 text-lg font-semibold hover:opacity-90 transition-opacity"
         >
           <House className="w-8 h-8" />

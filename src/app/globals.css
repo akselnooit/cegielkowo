@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Somebody plays with a controller and has to see from the sofa which button is chosen. */
+.with-controller :focus {
+  outline: 6px solid rgb(var(--color-brass));
+  outline-offset: 3px;
+}
+
 @layer base {
   :root {
     color-scheme: light;

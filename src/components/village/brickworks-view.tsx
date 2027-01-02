@@ -114,7 +114,7 @@ export function BrickworksView({
 
   return (
     <div role="dialog" aria-label={text.title} className="absolute inset-0 z-40 bg-paper">
-      <div ref={stageRef} className="absolute inset-0 touch-none overflow-hidden">
+      <div ref={stageRef} data-hand={ended ? undefined : "touch"} className="absolute inset-0 touch-none overflow-hidden">
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
         <canvas ref={labelsRef} className="absolute inset-0 w-full h-full pointer-events-none" />
         {failed && (
@@ -136,6 +136,7 @@ export function BrickworksView({
         </div>
         <button
           type="button"
+          data-back
           aria-label={text.leave}
           onClick={leave}
           className="pointer-events-auto w-12 h-12 rounded-full bg-paper-elevated/95 border border-line shadow-card inline-flex items-center justify-center"
@@ -154,6 +155,7 @@ export function BrickworksView({
           <PlayButton label={text.again} again onClick={again} />
           <button
             type="button"
+            data-back
             aria-label={text.leave}
             onClick={leave}
             className="w-full h-14 rounded-xl bg-paper-elevated border border-line inline-flex items-center justify-center"

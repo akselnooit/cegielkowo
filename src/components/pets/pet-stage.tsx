@@ -223,6 +223,7 @@ export function PetStage({
   return (
     <div
       ref={stageRef}
+      data-hand="touch"
       className="absolute inset-0 touch-none overflow-hidden"
     >
       <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />

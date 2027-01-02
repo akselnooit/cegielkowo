@@ -161,7 +161,7 @@ export function WelcomeView({ player, star, isAgain }: { player: number; star: P
   const Sound = muted ? VolumeX : Volume2;
   const isLast = scene === "go";
   return (
-    <main aria-label={text.title} className="fixed inset-0 z-50 bg-meadow text-ink">
+    <main data-menu aria-label={text.title} className="fixed inset-0 z-50 bg-meadow text-ink">
       <div ref={stageRef} className="absolute inset-0 touch-none overflow-hidden">
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
         <canvas ref={labelsRef} className="absolute inset-0 w-full h-full pointer-events-none" />
@@ -169,7 +169,7 @@ export function WelcomeView({ player, star, isAgain }: { player: number; star: P
 
       <header className="absolute inset-x-0 top-0 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] flex items-center justify-between gap-3">
         {isAgain ? (
-          <button type="button" aria-label={text.skip} title={text.skip} onClick={() => void leave()} className={round}>
+          <button type="button" data-back aria-label={text.skip} title={text.skip} onClick={() => void leave()} className={round}>
             <X className="w-8 h-8" />
           </button>
         ) : (
@@ -191,6 +191,7 @@ export function WelcomeView({ player, star, isAgain }: { player: number; star: P
         <button
           type="button"
           autoFocus
+          data-first
           aria-label={text.play}
           onClick={() => {
             sounds.unlock();
@@ -220,6 +221,7 @@ export function WelcomeView({ player, star, isAgain }: { player: number; star: P
               {!isLast && (
                 <button
                   type="button"
+                  data-first
                   aria-label={text.next}
                   title={text.next}
                   onClick={() => {
@@ -245,7 +247,7 @@ export function WelcomeView({ player, star, isAgain }: { player: number; star: P
                 >
                   <RotateCcw className="w-8 h-8" />
                 </button>
-                <button type="button" autoFocus disabled={leaving} onClick={() => void leave()} className={`${bigButton} bg-sage text-paper`}>
+                <button type="button" autoFocus data-first disabled={leaving} onClick={() => void leave()} className={`${bigButton} bg-sage text-paper`}>
                   <Play className="w-8 h-8 fill-current" />
                   {text.start}
                 </button>

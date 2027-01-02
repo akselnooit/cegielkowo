@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronsUp, Pointer, Shirt, SmilePlus, X } from "lucide-react";
 import type { Stick } from "@/components/people/walker";
 import { JumpButton } from "@/components/people/travel";
@@ -26,6 +26,8 @@ const WAYS: Record<string, [number, number]> = {
   ArrowRight: [1, 0],
   KeyD: [1, 0],
 };
+/** What the yellow button of a controller does, one after the other. */
+const GREETINGS = ACTS.filter((act) => act !== "jump");
 const round =
   "pointer-events-auto w-14 h-14 rounded-full border border-line shadow-card inline-flex items-center justify-center active:scale-90 transition-transform";
 
@@ -59,6 +61,7 @@ export function WalkControls({
   const [choosing, setChoosing] = useState(false);
   const [hinting, setHinting] = useState(true);
   const isHero = attacks !== undefined;
+  const greeted = useRef(0);
 
   useEffect(() => {
     const pressed = new Set<string>();
@@ -81,6 +84,8 @@ export function WalkControls({
         return;
       } else if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
         onAct("jump");
+      } else if (event.code === "KeyB") {
+        onAct(GREETINGS[greeted.current++ % GREETINGS.length]);
       } else if (digit && ACTS[Number(digit[1]) - 1]) {
         onAct(ACTS[Number(digit[1]) - 1]);
       } else {
@@ -114,7 +119,7 @@ export function WalkControls({
   return (
     <div className="absolute inset-0 z-10 pointer-events-none">
       <header className="absolute inset-x-0 top-0 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] flex items-start justify-between gap-2">
-        <button type="button" aria-label={text.above} title={text.above} onClick={onLeave} className={`shrink-0 ${round} ${plain}`}>
+        <button type="button" data-pause aria-label={text.above} title={text.above} onClick={onLeave} className={`shrink-0 ${round} ${plain}`}>
           <ChevronsUp className="w-9 h-9" />
         </button>
         {place && (

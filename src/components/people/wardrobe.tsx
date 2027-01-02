@@ -124,6 +124,7 @@ export function Wardrobe({
           </button>
           <button
             type="button"
+            data-first
             aria-label={missing ? `${text.done}, ${pl.skins.names[missing]}, ${pl.game.gold}: ${price}` : text.done}
             disabled={gold < price}
             onClick={() => (!missing || onBuy(missing)) && onDone(look)}
